@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-010 / DJ Comento
+She Said She's from the Islands (Kompa)
+
+科室：She Said She's from the Islands (Kompa)
+编目范围：每日推荐
+相关人物：1:53
+访问范围：AUTHORIZED
+
+每日推荐：She Said She's from the Islands (Kompa) · DJ Comento · 专辑《She Said She's from the Islands (Kompa)》 · 时长 1:53。
+
+研究记录
+1. 歌手：DJ Comento
+2. 专辑：She Said She's from the Islands (Kompa)
+3. 时长：1:53
+
+设定参考：http://localhost:3000/song/detail?ids=2148341477
+本文为基于公开设定的档案式改写，非游戏原文。

@@ -1,0 +1,698 @@
+{
+  "categories": [
+    "第一辑",
+    "第二辑",
+    "第三辑",
+    "第四辑",
+    "第五辑"
+  ],
+  "columns": [
+    "第一辑",
+    "第二辑",
+    "第三辑",
+    "第四辑",
+    "第五辑"
+  ],
+  "records": [
+    {
+      "id": "X-001",
+      "title": "Skiluv",
+      "en": "失眠夜",
+      "department": "失眠夜",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "2:05",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：失眠夜 · Skiluv · 专辑《失眠夜》 · 时长 2:05。",
+      "findings": [
+        "歌手：Skiluv",
+        "专辑：失眠夜",
+        "时长：2:05"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3405702729"
+    },
+    {
+      "id": "X-002",
+      "title": "阿肆 / 郭采洁",
+      "en": "世界上的另一个我",
+      "department": "成为了这样的大人，并不可耻",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "3:58",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：世界上的另一个我 · 阿肆 / 郭采洁 · 专辑《成为了这样的大人，并不可耻》 · 时长 3:58。",
+      "findings": [
+        "歌手：阿肆 / 郭采洁",
+        "专辑：成为了这样的大人，并不可耻",
+        "时长：3:58"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=514765154"
+    },
+    {
+      "id": "X-003",
+      "title": "姜洋",
+      "en": "你画的彩虹",
+      "department": "你画的彩虹",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "4:38",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：你画的彩虹 · 姜洋 · 专辑《你画的彩虹》 · 时长 4:38。",
+      "findings": [
+        "歌手：姜洋",
+        "专辑：你画的彩虹",
+        "时长：4:38"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=105827"
+    },
+    {
+      "id": "X-004",
+      "title": "无害 / 荒岛信 / 阴雨天",
+      "en": "情绪零碎",
+      "department": "情绪零碎",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "2:13",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：情绪零碎 · 无害 / 荒岛信 / 阴雨天 · 专辑《情绪零碎》 · 时长 2:13。",
+      "findings": [
+        "歌手：无害 / 荒岛信 / 阴雨天",
+        "专辑：情绪零碎",
+        "时长：2:13"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3416821126"
+    },
+    {
+      "id": "X-005",
+      "title": "江偌绮（傲七爷）",
+      "en": "是想你的声音啊",
+      "department": "是想你的声音啊",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "2:39",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：是想你的声音啊 · 江偌绮（傲七爷） · 专辑《是想你的声音啊》 · 时长 2:39。",
+      "findings": [
+        "歌手：江偌绮（傲七爷）",
+        "专辑：是想你的声音啊",
+        "时长：2:39"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=1481657185"
+    },
+    {
+      "id": "X-006",
+      "title": "任素汐",
+      "en": "亲爱的你啊",
+      "department": "亲爱的你啊",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "3:55",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：亲爱的你啊 · 任素汐 · 专辑《亲爱的你啊》 · 时长 3:55。",
+      "findings": [
+        "歌手：任素汐",
+        "专辑：亲爱的你啊",
+        "时长：3:55"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2697656415"
+    },
+    {
+      "id": "X-007",
+      "title": "曾舜晞",
+      "en": "一人行",
+      "department": "夏日戏剧",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "3:17",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：一人行 · 曾舜晞 · 专辑《夏日戏剧》 · 时长 3:17。",
+      "findings": [
+        "歌手：曾舜晞",
+        "专辑：夏日戏剧",
+        "时长：3:17"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2615819487"
+    },
+    {
+      "id": "X-008",
+      "title": "张雨生",
+      "en": "大海",
+      "department": "70老男孩",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "4:38",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：大海 · 张雨生 · 专辑《70老男孩》 · 时长 4:38。",
+      "findings": [
+        "歌手：张雨生",
+        "专辑：70老男孩",
+        "时长：4:38"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=5242750"
+    },
+    {
+      "id": "X-009",
+      "title": "王唯旖",
+      "en": "无情画",
+      "department": "无情画",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "4:15",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：无情画 · 王唯旖 · 专辑《无情画》 · 时长 4:15。",
+      "findings": [
+        "歌手：王唯旖",
+        "专辑：无情画",
+        "时长：4:15"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=1311347661"
+    },
+    {
+      "id": "X-010",
+      "title": "DJ Comento",
+      "en": "She Said She's from the Islands (Kompa)",
+      "department": "She Said She's from the Islands (Kompa)",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "1:53",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：She Said She's from the Islands (Kompa) · DJ Comento · 专辑《She Said She's from the Islands (Kompa)》 · 时长 1:53。",
+      "findings": [
+        "歌手：DJ Comento",
+        "专辑：She Said She's from the Islands (Kompa)",
+        "时长：1:53"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2148341477"
+    },
+    {
+      "id": "X-011",
+      "title": "张芸京",
+      "en": "偏爱",
+      "department": "我们的爱我不放手",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "3:32",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：偏爱 · 张芸京 · 专辑《我们的爱我不放手》 · 时长 3:32。",
+      "findings": [
+        "歌手：张芸京",
+        "专辑：我们的爱我不放手",
+        "时长：3:32"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=27731339"
+    },
+    {
+      "id": "X-012",
+      "title": "Soulloom苏洛牧",
+      "en": "雨中舞",
+      "department": "雨中舞",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "2:31",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：雨中舞 · Soulloom苏洛牧 · 专辑《雨中舞》 · 时长 2:31。",
+      "findings": [
+        "歌手：Soulloom苏洛牧",
+        "专辑：雨中舞",
+        "时长：2:31"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2710575522"
+    },
+    {
+      "id": "X-013",
+      "title": "陈楚生",
+      "en": "有没有人告诉你",
+      "department": "原来我一直都不孤单",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "4:21",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：有没有人告诉你 · 陈楚生 · 专辑《原来我一直都不孤单》 · 时长 4:21。",
+      "findings": [
+        "歌手：陈楚生",
+        "专辑：原来我一直都不孤单",
+        "时长：4:21"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=66525"
+    },
+    {
+      "id": "X-014",
+      "title": "和乐府",
+      "en": "夜樱雨",
+      "department": "夜樱雨",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "2:46",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：夜樱雨 · 和乐府 · 专辑《夜樱雨》 · 时长 2:46。",
+      "findings": [
+        "歌手：和乐府",
+        "专辑：夜樱雨",
+        "时长：2:46"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2697304021"
+    },
+    {
+      "id": "X-015",
+      "title": "Pianoboy高至豪",
+      "en": "The truth that you leave",
+      "department": "The truth that you leave",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "3:43",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：The truth that you leave · Pianoboy高至豪 · 专辑《The truth that you leave》 · 时长 3:43。",
+      "findings": [
+        "歌手：Pianoboy高至豪",
+        "专辑：The truth that you leave",
+        "时长：3:43"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=139774"
+    },
+    {
+      "id": "X-016",
+      "title": "暗杠",
+      "en": "童话镇",
+      "department": "童话镇",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "4:10",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：童话镇 · 暗杠 · 专辑《童话镇》 · 时长 4:10。",
+      "findings": [
+        "歌手：暗杠",
+        "专辑：童话镇",
+        "时长：4:10"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=413829859"
+    },
+    {
+      "id": "X-017",
+      "title": "DJ铁柱",
+      "en": "你总说流星划过天空时很亮",
+      "department": "你总说流星划过天空时很亮",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "2:55",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：你总说流星划过天空时很亮 · DJ铁柱 · 专辑《你总说流星划过天空时很亮》 · 时长 2:55。",
+      "findings": [
+        "歌手：DJ铁柱",
+        "专辑：你总说流星划过天空时很亮",
+        "时长：2:55"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3437627409"
+    },
+    {
+      "id": "X-018",
+      "title": "油壶 / Master666",
+      "en": "Sea Mistt Beat",
+      "department": "Sea Mistt Beat",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "1:30",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Sea Mistt Beat · 油壶 / Master666 · 专辑《Sea Mistt Beat》 · 时长 1:30。",
+      "findings": [
+        "歌手：油壶 / Master666",
+        "专辑：Sea Mistt Beat",
+        "时长：1:30"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3392959216"
+    },
+    {
+      "id": "X-019",
+      "title": "于牧野",
+      "en": "山风山风等等我",
+      "department": "山风山风等等我",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "3:19",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：山风山风等等我 · 于牧野 · 专辑《山风山风等等我》 · 时长 3:19。",
+      "findings": [
+        "歌手：于牧野",
+        "专辑：山风山风等等我",
+        "时长：3:19"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3414506434"
+    },
+    {
+      "id": "X-020",
+      "title": "TWXNY / Sxilwix / INNXCENCE",
+      "en": "HEAVENLY JUMPSTYLE (Tiktok Version)",
+      "department": "HEAVENLY JUMPSTYLE (Versions)",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "2:08",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：HEAVENLY JUMPSTYLE (Tiktok Version) · TWXNY / Sxilwix / INNXCENCE · 专辑《HEAVENLY JUMPSTYLE (Versions)》 · 时长 2:08。",
+      "findings": [
+        "歌手：TWXNY / Sxilwix / INNXCENCE",
+        "专辑：HEAVENLY JUMPSTYLE (Versions)",
+        "时长：2:08"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3322518847"
+    },
+    {
+      "id": "X-021",
+      "title": "Badynow",
+      "en": "泪雨落",
+      "department": "泪雨落",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "2:33",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：泪雨落 · Badynow · 专辑《泪雨落》 · 时长 2:33。",
+      "findings": [
+        "歌手：Badynow",
+        "专辑：泪雨落",
+        "时长：2:33"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3427245782"
+    },
+    {
+      "id": "X-022",
+      "title": "顿珠拉姆",
+      "en": "我听人说思念像风一样",
+      "department": "我听人说思念像风一样",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "4:23",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：我听人说思念像风一样 · 顿珠拉姆 · 专辑《我听人说思念像风一样》 · 时长 4:23。",
+      "findings": [
+        "歌手：顿珠拉姆",
+        "专辑：我听人说思念像风一样",
+        "时长：4:23"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3412031491"
+    },
+    {
+      "id": "X-023",
+      "title": "Yilu7i / CVRCH / freezepain / Sin Wecokat",
+      "en": "Fever Pitch（列兵天使进行曲）",
+      "department": "Fever Pitch（列兵天使进行曲）",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "1:53",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Fever Pitch（列兵天使进行曲） · Yilu7i / CVRCH / freezepain / Sin Wecokat · 专辑《Fever Pitch（列兵天使进行曲）》 · 时长 1:53。",
+      "findings": [
+        "歌手：Yilu7i / CVRCH / freezepain / Sin Wecokat",
+        "专辑：Fever Pitch（列兵天使进行曲）",
+        "时长：1:53"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3397858154"
+    },
+    {
+      "id": "X-024",
+      "title": "泽国同学",
+      "en": "八千里路明月照（挥笔生花问桀骜）",
+      "department": "八千里路明月照（挥笔生花问桀骜）",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "3:19",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：八千里路明月照（挥笔生花问桀骜） · 泽国同学 · 专辑《八千里路明月照（挥笔生花问桀骜）》 · 时长 3:19。",
+      "findings": [
+        "歌手：泽国同学",
+        "专辑：八千里路明月照（挥笔生花问桀骜）",
+        "时长：3:19"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3425454004"
+    },
+    {
+      "id": "X-025",
+      "title": "The Nature Sounds SocietyJapan",
+      "en": "Rain, Totoro Forest",
+      "department": "Sound Travel",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "8:26",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Rain, Totoro Forest · The Nature Sounds SocietyJapan · 专辑《Sound Travel》 · 时长 8:26。",
+      "findings": [
+        "歌手：The Nature Sounds SocietyJapan",
+        "专辑：Sound Travel",
+        "时长：8:26"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=853708"
+    },
+    {
+      "id": "X-026",
+      "title": "李晓杰 / 玉萨",
+      "en": "朋友的酒",
+      "department": "有情有义",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "4:21",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：朋友的酒 · 李晓杰 / 玉萨 · 专辑《有情有义》 · 时长 4:21。",
+      "findings": [
+        "歌手：李晓杰 / 玉萨",
+        "专辑：有情有义",
+        "时长：4:21"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=33715538"
+    },
+    {
+      "id": "X-027",
+      "title": "黑豹道长",
+      "en": "可惜春风不懂我伤悲",
+      "department": "可惜春风不懂我伤悲",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "3:43",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：可惜春风不懂我伤悲 · 黑豹道长 · 专辑《可惜春风不懂我伤悲》 · 时长 3:43。",
+      "findings": [
+        "歌手：黑豹道长",
+        "专辑：可惜春风不懂我伤悲",
+        "时长：3:43"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3372314781"
+    },
+    {
+      "id": "X-028",
+      "title": "Trispect / Kyrex",
+      "en": "Fever Pitch×热度顶峰",
+      "department": "Fever Pitch×热度顶峰",
+      "category": "第三辑",
+      "date": "每日推荐",
+      "lead": "2:08",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Fever Pitch×热度顶峰 · Trispect / Kyrex · 专辑《Fever Pitch×热度顶峰》 · 时长 2:08。",
+      "findings": [
+        "歌手：Trispect / Kyrex",
+        "专辑：Fever Pitch×热度顶峰",
+        "时长：2:08"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3408624648"
+    },
+    {
+      "id": "X-029",
+      "title": "苏也莉 / 霓虹兔",
+      "en": "曾经你说过",
+      "department": "曾经你说过",
+      "category": "第四辑",
+      "date": "每日推荐",
+      "lead": "3:29",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：曾经你说过 · 苏也莉 / 霓虹兔 · 专辑《曾经你说过》 · 时长 3:29。",
+      "findings": [
+        "歌手：苏也莉 / 霓虹兔",
+        "专辑：曾经你说过",
+        "时长：3:29"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3439428379"
+    },
+    {
+      "id": "X-030",
+      "title": "BUTON",
+      "en": "目光归我",
+      "department": "目光归我",
+      "category": "第五辑",
+      "date": "每日推荐",
+      "lead": "1:59",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：目光归我 · BUTON · 专辑《目光归我》 · 时长 1:59。",
+      "findings": [
+        "歌手：BUTON",
+        "专辑：目光归我",
+        "时长：1:59"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3444470310"
+    },
+    {
+      "id": "X-031",
+      "title": "奇衡三",
+      "en": "青丝（刘邦进行曲）",
+      "department": "青丝（刘邦进行曲）",
+      "category": "第一辑",
+      "date": "每日推荐",
+      "lead": "2:32",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：青丝（刘邦进行曲） · 奇衡三 · 专辑《青丝（刘邦进行曲）》 · 时长 2:32。",
+      "findings": [
+        "歌手：奇衡三",
+        "专辑：青丝（刘邦进行曲）",
+        "时长：2:32"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2652755626"
+    },
+    {
+      "id": "X-032",
+      "title": "大川 / DJ阿布",
+      "en": "其实雨也没多大（热播）",
+      "department": "其实雨也没多大（热播DJ）",
+      "category": "第二辑",
+      "date": "每日推荐",
+      "lead": "2:35",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：其实雨也没多大（热播） · 大川 / DJ阿布 · 专辑《其实雨也没多大（热播DJ）》 · 时长 2:35。",
+      "findings": [
+        "歌手：大川 / DJ阿布",
+        "专辑：其实雨也没多大（热播DJ）",
+        "时长：2:35"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=3372973652"
+    },
+    {
+      "id": "X-033",
+      "title": "Christopher J. Richardson",
+      "en": "Simpler Times",
+      "department": "Piano Music",
+      "category": "第三辑",
+      "date": "推荐补足",
+      "lead": "2:21",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Simpler Times · Christopher J. Richardson · 专辑《Piano Music》 · 时长 2:21。",
+      "findings": [
+        "歌手：Christopher J. Richardson",
+        "专辑：Piano Music",
+        "时长：2:21"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=1851044174"
+    },
+    {
+      "id": "X-034",
+      "title": "Kjell Sönksen",
+      "en": "Conscious",
+      "department": "Conscious",
+      "category": "第四辑",
+      "date": "推荐补足",
+      "lead": "2:56",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Conscious · Kjell Sönksen · 专辑《Conscious》 · 时长 2:56。",
+      "findings": [
+        "歌手：Kjell Sönksen",
+        "专辑：Conscious",
+        "时长：2:56"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2053962414"
+    },
+    {
+      "id": "X-035",
+      "title": "Eric Wilhelm",
+      "en": "Horizon",
+      "department": "Horizon",
+      "category": "第五辑",
+      "date": "推荐补足",
+      "lead": "2:36",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Horizon · Eric Wilhelm · 专辑《Horizon》 · 时长 2:36。",
+      "findings": [
+        "歌手：Eric Wilhelm",
+        "专辑：Horizon",
+        "时长：2:36"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2051936716"
+    },
+    {
+      "id": "X-036",
+      "title": "Oscar Mallen",
+      "en": "Fantasy",
+      "department": "Fantasy",
+      "category": "第一辑",
+      "date": "推荐补足",
+      "lead": "3:10",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Fantasy · Oscar Mallen · 专辑《Fantasy》 · 时长 3:10。",
+      "findings": [
+        "歌手：Oscar Mallen",
+        "专辑：Fantasy",
+        "时长：3:10"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2033387271"
+    },
+    {
+      "id": "X-037",
+      "title": "Alexis Ffrench / Rob Derbyshire / Will Hay",
+      "en": "Rivers",
+      "department": "Dreamland",
+      "category": "第二辑",
+      "date": "推荐补足",
+      "lead": "2:20",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Rivers · Alexis Ffrench / Rob Derbyshire / Will Hay · 专辑《Dreamland》 · 时长 2:20。",
+      "findings": [
+        "歌手：Alexis Ffrench / Rob Derbyshire / Will Hay",
+        "专辑：Dreamland",
+        "时长：2:20"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=1427710807"
+    },
+    {
+      "id": "X-038",
+      "title": "hideyuki hashimoto",
+      "en": "Kyo",
+      "department": "Time",
+      "category": "第三辑",
+      "date": "推荐补足",
+      "lead": "2:57",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Kyo · hideyuki hashimoto · 专辑《Time》 · 时长 2:57。",
+      "findings": [
+        "歌手：hideyuki hashimoto",
+        "专辑：Time",
+        "时长：2:57"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2692293499"
+    },
+    {
+      "id": "X-039",
+      "title": "Oscar Mallen",
+      "en": "Beauty",
+      "department": "Beauty",
+      "category": "第四辑",
+      "date": "推荐补足",
+      "lead": "2:36",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Beauty · Oscar Mallen · 专辑《Beauty》 · 时长 2:36。",
+      "findings": [
+        "歌手：Oscar Mallen",
+        "专辑：Beauty",
+        "时长：2:36"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2036562100"
+    },
+    {
+      "id": "X-040",
+      "title": "Teide",
+      "en": "Sinsonte",
+      "department": "Ischia",
+      "category": "第五辑",
+      "date": "推荐补足",
+      "lead": "2:45",
+      "clearance": "AUTHORIZED",
+      "abstract": "每日推荐：Sinsonte · Teide · 专辑《Ischia》 · 时长 2:45。",
+      "findings": [
+        "歌手：Teide",
+        "专辑：Ischia",
+        "时长：2:45"
+      ],
+      "source": "http://localhost:3000/song/detail?ids=2037800391"
+    }
+  ]
+}

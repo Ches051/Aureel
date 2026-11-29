@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-001 / Skiluv
+失眠夜
+
+科室：失眠夜
+编目范围：每日推荐
+相关人物：2:05
+访问范围：AUTHORIZED
+
+每日推荐：失眠夜 · Skiluv · 专辑《失眠夜》 · 时长 2:05。
+
+研究记录
+1. 歌手：Skiluv
+2. 专辑：失眠夜
+3. 时长：2:05
+
+设定参考：http://localhost:3000/song/detail?ids=3405702729
+本文为基于公开设定的档案式改写，非游戏原文。

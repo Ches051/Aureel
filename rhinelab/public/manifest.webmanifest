@@ -1,0 +1,12 @@
+{
+  "id": "./",
+  "name": "Walnut Archive",
+  "short_name": "Walnut Archive",
+  "description": "Walnut Archive 交互式三维研究档案与音频终端",
+  "lang": "zh-CN",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8e5e1",
+  "theme_color": "#e8e5e1"
+}

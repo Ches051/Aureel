@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-012 / Soulloom苏洛牧
+雨中舞
+
+科室：雨中舞
+编目范围：每日推荐
+相关人物：2:31
+访问范围：AUTHORIZED
+
+每日推荐：雨中舞 · Soulloom苏洛牧 · 专辑《雨中舞》 · 时长 2:31。
+
+研究记录
+1. 歌手：Soulloom苏洛牧
+2. 专辑：雨中舞
+3. 时长：2:31
+
+设定参考：http://localhost:3000/song/detail?ids=2710575522
+本文为基于公开设定的档案式改写，非游戏原文。

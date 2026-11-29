@@ -1,0 +1,430 @@
+/* ============================================================================
+ * 「胡桃档案 · 3D 磁带收纳盒陈列」Analysis OS 同源工业风 HUD 样式 v3
+ * 完全复用 --theme-paper / --theme-ink / --theme-muted / --theme-line / --theme-accent
+ * ========================================================================== */
+
+.dg-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--theme-paper, #0c1620);
+  color: var(--theme-ink, #e4eaec);
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  --dg-ink: var(--theme-ink, #e4eaec);
+  --dg-muted: var(--theme-muted, #93a8b8);
+  --dg-line: var(--theme-line, #3e5b73);
+  --dg-accent: var(--theme-accent, #c9a876);
+  --dg-surface: rgba(17, 32, 46, 0.56);
+  --dg-surface-strong: rgba(19, 34, 48, 0.78);
+}
+
+.dg-overlay[data-dg-theme="light"],
+:root[data-dark-surface="false"] .dg-overlay:not([data-dg-theme="dark"]) {
+  --dg-surface: rgba(243, 237, 228, 0.62);
+  --dg-surface-strong: rgba(243, 237, 228, 0.86);
+}
+
+.dg-overlay.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dg-canvas-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.dg-canvas-host.is-dragging { cursor: grabbing; }
+.dg-canvas-host.is-hovering { cursor: pointer; }
+.dg-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* 与主矩阵、model-viewer 完全一致的摄影棚上下柔和大气层 */
+.dg-overlay .dg-atmosphere {
+  opacity: 1;
+  z-index: 2;
+  transition: none;
+}
+
+/* 顶部精密档案抬头栏（对齐 .viewer-header 布局与字距） */
+.dg-topbar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 40px 58px 16px;
+  pointer-events: none;
+}
+
+.dg-topbar > * { pointer-events: auto; }
+
+.dg-top-left {
+  display: flex;
+  align-items: center;
+  gap: 42px;
+}
+
+.dg-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: var(--dg-ink);
+  font-size: 18px;
+  cursor: pointer;
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+.dg-back-btn span {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.dg-back-btn kbd {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  border: 1px solid var(--dg-line);
+  padding: 3px 6px;
+  color: var(--dg-muted);
+  border-radius: 2px;
+}
+
+.dg-back-btn:hover {
+  color: var(--dg-accent);
+  transform: translateX(-2px);
+}
+
+.dg-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dg-heading > span {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  letter-spacing: 1.8px;
+  color: var(--dg-muted);
+}
+
+.dg-heading > strong {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--dg-ink);
+}
+
+/* 中央 4 分类极简细线分段条（告别厚重霓虹胶囊，对齐 Analysis OS 克制线条感） */
+.dg-cat-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 4px;
+  background: var(--dg-surface);
+  border: 1px solid var(--dg-line);
+  backdrop-filter: blur(14px);
+}
+
+.dg-cat-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 2px;
+  background: var(--dg-ink);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.dg-cat-btn {
+  position: relative;
+  z-index: 1;
+  padding: 7px 16px;
+  border: none;
+  background: transparent;
+  color: var(--dg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.dg-cat-btn:hover { color: var(--dg-ink); }
+.dg-cat-btn.is-active {
+  color: var(--theme-paper, #0c1620);
+  font-weight: 600;
+}
+
+/* 右侧克制音源切换 + 随机抽盒 + 日夜切换 */
+.dg-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dg-plat-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 4px;
+  background: var(--dg-surface);
+  border: 1px solid var(--dg-line);
+  backdrop-filter: blur(14px);
+}
+
+.dg-plat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 2px;
+  border: none;
+  background: transparent;
+  color: var(--dg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.dg-plat-btn i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dg-line);
+  transition: background-color 180ms ease;
+}
+
+.dg-plat-btn:hover { color: var(--dg-ink); }
+.dg-plat-btn.is-active {
+  background: var(--dg-ink);
+  color: var(--theme-paper, #0c1620);
+}
+.dg-plat-btn.is-active i {
+  background: var(--dg-accent);
+}
+
+.dg-action-btn,
+.dg-theme-btn {
+  height: 34px;
+  border-radius: 4px;
+  border: 1px solid var(--dg-line);
+  background: var(--dg-surface);
+  color: var(--dg-ink);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.dg-action-btn {
+  padding: 0 13px;
+}
+
+.dg-theme-btn {
+  width: 34px;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+}
+
+.dg-action-btn:hover,
+.dg-theme-btn:hover {
+  border-color: var(--dg-accent);
+  color: var(--dg-accent);
+}
+
+/* 状态浮条 */
+.dg-status-banner {
+  position: absolute;
+  left: 50%;
+  top: 108px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px;
+  border-radius: 3px;
+  background: var(--dg-surface-strong);
+  border: 1px solid var(--dg-line);
+  color: var(--dg-ink);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(16px);
+}
+.dg-status-banner[hidden] { display: none; }
+
+.dg-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dg-line);
+  border-top-color: var(--dg-accent);
+  animation: dg-spin 760ms linear infinite;
+}
+@keyframes dg-spin { to { transform: rotate(360deg); } }
+
+/* 底部精密档案索引栏（留足空间避让底部 #player-bar，零重叠） */
+.dg-footer {
+  position: relative;
+  z-index: 4;
+  margin-top: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 58px 116px;
+  pointer-events: none;
+}
+
+.dg-footer > * { pointer-events: auto; }
+
+.dg-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-width: 280px;
+}
+
+.dg-index-readout {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--dg-ink);
+}
+
+.dg-index-readout span {
+  font-size: 13px;
+  color: var(--dg-muted);
+  letter-spacing: 0.04em;
+}
+
+.dg-footer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.dg-footer-meta strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dg-ink);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dg-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--dg-line);
+  background: var(--dg-surface);
+  color: var(--dg-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.dg-preview-btn kbd {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 9.5px;
+  color: var(--dg-muted);
+  margin-left: 2px;
+}
+
+.dg-preview-btn:hover {
+  border-color: var(--dg-accent);
+  color: var(--dg-accent);
+}
+
+/* 中央等宽标尺刻度（完全对齐主矩阵左侧 .file-ticks 语言） */
+.dg-ruler-ticks {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 26px;
+  padding: 0 12px;
+}
+
+.dg-tick {
+  position: relative;
+  width: 10px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dg-tick i {
+  display: block;
+  width: 1.5px;
+  height: 9px;
+  background: var(--dg-line);
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+.dg-tick:hover i {
+  height: 15px;
+  background: var(--dg-ink);
+}
+
+.dg-tick.is-active i {
+  width: 2px;
+  height: 20px;
+  background: var(--dg-accent);
+}
+
+.dg-footer-hint {
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--dg-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .dg-topbar {
+    flex-wrap: wrap;
+    padding: 24px 28px 10px;
+    gap: 12px;
+  }
+  .dg-heading { display: none; }
+  .dg-footer {
+    padding: 12px 28px 110px;
+  }
+  .dg-footer-hint { display: none; }
+}

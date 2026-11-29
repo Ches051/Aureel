@@ -1,0 +1,2792 @@
+/* ============================================================================
+ * SOUND ATLAS · 声景志 — 全屏破格非对称 2D 音乐探索舞台
+ * - 左 42% 常驻无框黑胶试听展台 + 原位完整曲目清单（零二级弹窗）
+ * - 右 58% 反规矩排印流：微倾黑胶雷达堆 / 旋转红心种子胶囊 / 无框画报拼贴 / 72px 巨型轮廓数字榜带 / 风格文字墙
+ * - 全屏底幕随选中封面动态染出莫兰迪流光（纯白兜底 → 720ms 平滑渐变）
+ * - 原生 1:1 适配「深海潮水」暗色与「暖白沙滩」纸感印刷亮色
+ * ========================================================================== */
+
+@property --dh-accent-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(255, 255, 255);
+}
+
+.discover-hub {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 48;
+  display: grid;
+  grid-template-columns: minmax(370px, 42%) minmax(0, 58%);
+  grid-template-rows: minmax(0, 1fr);
+  background: #0a121b;
+  color: #edf1f4;
+  font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.015);
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  contain: layout style paint;
+  --dh-accent-color: rgb(255, 255, 255);
+  --dh-bg: #0a121b;
+  --dh-ink: #edf1f4;
+  --dh-muted: rgba(214, 226, 236, 0.62);
+  --dh-faint: rgba(214, 226, 236, 0.50);
+  --dh-line: rgba(186, 216, 240, 0.11);
+  --dh-surface: rgba(255, 255, 255, 0.045);
+  --dh-surface-hover: rgba(255, 255, 255, 0.085);
+  --dh-gold: #e4be86;
+  --dh-gold-ink: #0b141e;
+}
+
+.discover-hub[hidden] {
+  display: none;
+}
+
+html:not([data-dark-surface="true"]) .discover-hub {
+  background: #eee8df;
+  color: #171a18;
+  --dh-bg: #eee8df;
+  --dh-ink: #171a18;
+  --dh-muted: rgba(26, 24, 21, 0.64);
+  --dh-faint: rgba(26, 24, 21, 0.50);
+  --dh-line: rgba(26, 24, 21, 0.11);
+  --dh-surface: rgba(26, 24, 21, 0.04);
+  --dh-surface-hover: rgba(26, 24, 21, 0.08);
+  --dh-gold: #9b7247;
+  --dh-gold-ink: #faf6ef;
+}
+
+.discover-hub.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+/* 歌单广场 → 3D 特写镜头：纯 GPU 景深前冲穿透淡出，无模糊卡顿、底部播放栏纹丝不动 */
+.discover-hub.is-diving-to-detail {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.045);
+  transition:
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 特写镜头 → 歌单广场：预帧从轻景深前位柔和回退落定 */
+.discover-hub.is-returning-from-detail {
+  opacity: 0;
+  transform: scale(1.036);
+  transition: none;
+}
+
+/* 探索舞台打开时让底部播放条优雅悬浮于最上层，边逛边播零遮挡 */
+body.discover-hub-open #player-bar {
+  z-index: 54;
+}
+
+/* 歌单广场纯 GPU 斜向底幕：垫于所有封面/黑胶/卡片正下方（z-index:0），仅用 translate3d 跟随实时 WebGL 清透海浪同步滑动 */
+.dh-tide-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.dh-tide-backdrop-sheet {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 320vmax;
+  height: 220vmax;
+  will-change: transform;
+  background: linear-gradient(
+    90deg,
+    #0a121b 0%,
+    #0a121b 40%,
+    #1e2c3a 45%,
+    #68737b 50%,
+    #b7b8b4 55%,
+    #eee8df 60%,
+    #eee8df 100%
+  );
+}
+
+/* 全屏活体流光底幕 + 细微胶片颗粒 */
+.dh-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 56% 64% at 22% 24%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 19%, transparent) 0%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 6%, transparent) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 48% 54% at 84% 76%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 11%, transparent) 0%,
+      transparent 70%
+    );
+  transition: --dh-accent-color 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html:not([data-dark-surface="true"]) .dh-ambient {
+  background:
+    radial-gradient(
+      ellipse 58% 66% at 22% 24%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 22%, transparent) 0%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 7%, transparent) 52%,
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 48% 52% at 84% 78%,
+      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 13%, transparent) 0%,
+      transparent 72%
+    );
+}
+
+.dh-watermark {
+  position: absolute;
+  left: -18px;
+  bottom: 132px;
+  z-index: 0;
+  pointer-events: none;
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic;
+  font-size: clamp(76px, 9vw, 132px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 0.9;
+  color: var(--dh-ink);
+  opacity: 0.032;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* ============================================================================
+ * 左 42% · 常驻黑胶试听展台 + 原位曲目清单（零二级丑弹窗）
+ * ========================================================================== */
+.dh-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  padding: 40px 34px 114px 42px;
+  border-right: 1px solid var(--dh-line);
+  overflow: hidden;
+  transition: padding-bottom 320ms cubic-bezier(0.2, 0.78, 0.24, 1);
+}
+
+body:has(#player-bar.compact) .dh-stage {
+  padding-bottom: 64px;
+}
+
+.dh-stage-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dh-gold);
+}
+
+.dh-stage-kicker i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dh-gold);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--dh-gold) 70%, transparent);
+}
+
+/* 巨幅实体唱片封套 + 半抽出 33⅓ RPM 旋转黑胶 */
+.dh-vinyl-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 20px;
+  min-height: 176px;
+}
+
+.dh-sleeve-wrap {
+  position: relative;
+  flex: none;
+  width: 168px;
+  height: 168px;
+  margin-right: 74px;
+  cursor: pointer;
+}
+
+.dh-vinyl-disc {
+  position: absolute;
+  top: 5px;
+  left: 56px;
+  width: 158px;
+  height: 158px;
+  border-radius: 50%;
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+
+.dh-sleeve-wrap:hover .dh-vinyl-disc,
+.dh-stage.is-deck-playing .dh-vinyl-disc {
+  transform: translateX(18px);
+}
+
+.dh-vinyl-disc svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dh-stage.is-deck-playing .dh-vinyl-disc svg,
+.dh-sleeve-wrap:hover .dh-vinyl-disc svg {
+  animation: dhSpin 12s linear infinite;
+}
+
+@keyframes dhSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.dh-sleeve {
+  position: relative;
+  z-index: 2;
+  width: 172px;
+  height: 172px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow:
+    0 22px 48px rgba(0, 0, 0, 0.44),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+  outline: 1px solid transparent;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-sleeve-wrap:hover .dh-sleeve {
+  transform: translateY(-3px);
+}
+
+/* 右侧切换歌单时的左展台「换碟」轻柔物理过渡 */
+.dh-stage.is-deck-swapping .dh-sleeve {
+  animation: dhDeckSwapSleeve 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dh-stage.is-deck-swapping .dh-vinyl-disc {
+  animation: dhDeckSwapDisc 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dh-stage.is-deck-swapping .dh-stage-tracks {
+  animation: dhDeckSwapList 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes dhDeckSwapSleeve {
+  0% { transform: scale(0.955) translateY(5px); opacity: 0.72; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+@keyframes dhDeckSwapDisc {
+  0% { transform: translateX(-18px) rotate(-22deg); opacity: 0.7; }
+  100% { transform: translateX(0) rotate(0deg); opacity: 1; }
+}
+@keyframes dhDeckSwapList {
+  0% { opacity: 0.38; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.dh-sleeve img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.02);
+}
+
+.dh-sleeve::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, transparent 40%, rgba(0, 0, 0, 0.14) 100%);
+  pointer-events: none;
+}
+
+.dh-stage-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dh-stage-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--dh-gold);
+  background: color-mix(in srgb, var(--dh-gold) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dh-gold) 30%, transparent);
+}
+
+.dh-stage-title {
+  margin: 0;
+  font-family: "Playfair Display", "MiSans", Georgia, serif;
+  font-size: clamp(22px, 2.1vw, 30px);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: var(--dh-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-stage-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dh-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-stage-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dh-btn-primary {
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dh-gold);
+  color: var(--dh-gold-ink);
+  font: 700 12.5px/1 inherit;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--dh-gold) 28%, transparent);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease;
+}
+
+.dh-btn-primary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.dh-btn-primary:active {
+  transform: scale(0.97);
+}
+
+.dh-btn-ghost {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  color: var(--dh-ink);
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease;
+}
+
+.dh-btn-ghost:hover {
+  background: var(--dh-surface-hover);
+  border-color: color-mix(in srgb, var(--dh-gold) 44%, transparent);
+  color: var(--dh-gold);
+}
+
+/* 左栏曲目列表头与过滤栏 */
+.dh-stage-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 10px;
+  border-top: 1px solid var(--dh-line);
+  border-bottom: 1px solid var(--dh-line);
+}
+
+.dh-stage-count {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dh-muted);
+}
+
+/* 筛选输入：彻底去除外框与橙色聚焦包边，仅保留极细底线居中扩散发光 */
+.dh-filter-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 156px;
+  padding: 2px 2px 5px;
+  border-bottom: 1px solid var(--dh-line);
+  cursor: text;
+  transition:
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease;
+}
+
+.dh-filter-field:focus-within {
+  width: 210px;
+  border-bottom-color: color-mix(in srgb, var(--dh-gold) 36%, transparent);
+}
+
+.dh-filter-icon {
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--dh-faint);
+  transition: color 200ms ease;
+}
+
+.dh-filter-field:focus-within .dh-filter-icon {
+  color: var(--dh-gold);
+}
+
+.dh-stage-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--dh-ink);
+  font: 11.5px/1 inherit;
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dh-stage-filter:focus,
+.dh-stage-filter:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+.dh-stage-filter::placeholder {
+  color: var(--dh-faint);
+}
+
+.dh-filter-glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--dh-gold) 18%,
+    color-mix(in srgb, var(--dh-gold) 88%, #ffffff) 50%,
+    var(--dh-gold) 82%,
+    transparent 100%
+  );
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--dh-gold) 72%, transparent),
+    0 -3px 14px color-mix(in srgb, var(--dh-gold) 36%, transparent);
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.dh-filter-field:focus-within .dh-filter-glow {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+/* 曲目预览包裹层：双层底部渐进磨砂羽化遮罩，告别刀切感 */
+.dh-stage-tracks-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dh-stage-tracks {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 6px 64px 0;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dh-gold) 42%, transparent) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 62px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 62px), transparent 100%);
+}
+
+.dh-stage-tracks-veil {
+  position: absolute;
+  left: -8px;
+  right: 0;
+  bottom: 0;
+  height: 68px;
+  pointer-events: none;
+  z-index: 3;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 46%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 46%, #000 100%);
+}
+
+/* 左下情绪装饰：黑胶档案铭牌 + 可轻点盖章「声景邮戳」（方案 C） */
+.dh-stage-footer {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 2px;
+  padding: 12px 2px 0;
+  border-top: 1px solid color-mix(in srgb, var(--dh-line) 78%, transparent);
+}
+
+.dh-liner-notes {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dh-liner-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--dh-faint);
+  user-select: none;
+}
+
+.dh-liner-meta i {
+  font-style: normal;
+  opacity: 0.45;
+}
+
+.dh-liner-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: color-mix(in srgb, var(--dh-gold) 48%, transparent);
+  transition: background-color 260ms ease, box-shadow 260ms ease;
+}
+
+.dh-stage.is-deck-playing .dh-liner-led {
+  background: var(--dh-gold);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--dh-gold) 80%, transparent);
+  animation: dhLedPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes dhLedPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.84); }
+}
+
+.dh-liner-quote {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-family: "Playfair Display", "MiSans", Georgia, serif;
+  font-style: italic;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--dh-ink) 64%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    opacity 180ms ease,
+    color 200ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-liner-quote:hover {
+  color: color-mix(in srgb, var(--dh-gold) 88%, var(--dh-ink));
+  transform: translateX(3px);
+}
+
+.dh-liner-quote:focus-visible {
+  outline: none !important;
+  color: var(--dh-gold);
+}
+
+.dh-liner-quote.is-fading {
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+/* 无边框杂志目录级曲目行 */
+.dh-track-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--dh-line) 55%, transparent);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 160ms ease;
+}
+
+.dh-track-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background: radial-gradient(
+    ellipse 58% 150% at 14% 50%,
+    color-mix(in srgb, var(--row-accent-color, rgb(255, 255, 255)) 13%, transparent) 0%,
+    transparent 82%
+  );
+  transition: --row-accent-color 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.dh-track-row:hover {
+  background: var(--dh-surface);
+}
+
+.dh-track-row:hover::after,
+.dh-track-row.is-playing::after {
+  opacity: 1;
+}
+
+.dh-track-row > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dh-track-num {
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--dh-faint);
+  text-align: center;
+}
+
+.dh-track-row.is-playing .dh-track-num,
+.dh-track-row:hover .dh-track-num {
+  color: var(--dh-gold);
+}
+
+.dh-track-art {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: transparent;
+  flex: none;
+}
+
+.dh-track-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.03);
+}
+
+.dh-track-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-track-row:hover .dh-track-info {
+  transform: translateX(4px);
+}
+
+.dh-track-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dh-track-row.is-playing .dh-track-name {
+  color: var(--dh-gold);
+}
+
+.dh-track-sub {
+  font-size: 11px;
+  color: var(--dh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dh-reason-chip {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--dh-gold);
+  background: color-mix(in srgb, var(--dh-gold) 13%, transparent);
+}
+
+.dh-track-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dh-mini-op {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dh-muted);
+  font-size: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.dh-track-row:hover .dh-mini-op,
+.dh-mini-op.is-liked {
+  opacity: 1;
+}
+
+.dh-mini-op:hover {
+  background: var(--dh-surface-hover);
+  color: var(--dh-ink);
+}
+
+.dh-mini-op.is-liked {
+  color: var(--like-heart-red, #e11d48);
+}
+
+.dh-mini-op.is-liked:hover {
+  color: var(--like-heart-red-hover, #be123c);
+  background: rgba(225, 29, 72, 0.14);
+}
+
+.dh-track-dur {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  color: var(--dh-faint);
+  min-width: 36px;
+  text-align: right;
+}
+
+/* ============================================================================
+ * 右 58% · 无框破格排印探索流
+ * ========================================================================== */
+.dh-wall {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dh-topbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  row-gap: 10px;
+  column-gap: 14px;
+  padding: 22px 36px 0 34px;
+  border-bottom: 1px solid var(--dh-line);
+}
+
+body.is-desktop .dh-topbar {
+  padding-right: 132px;
+  -webkit-app-region: drag;
+}
+body.is-desktop .dh-topbar button,
+body.is-desktop .dh-topbar a,
+body.is-desktop .dh-nav,
+body.is-desktop .dh-top-right,
+body.is-desktop .dh-platform-pill {
+  -webkit-app-region: no-drag;
+}
+
+.dh-issue {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dh-issue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dh-issue-sep {
+  color: var(--dh-faint);
+  font-size: 11px;
+  flex: none;
+}
+
+.dh-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dh-ink);
+  background: color-mix(in srgb, var(--dh-plat-color, var(--dh-gold)) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dh-plat-color, var(--dh-gold)) 36%, transparent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dh-platform-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dh-plat-color, var(--dh-gold));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dh-plat-color, var(--dh-gold)) 70%, transparent);
+}
+
+.dh-issue-code {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--dh-gold);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dh-issue-mood {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-nav {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 24px;
+  justify-self: start;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dh-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.dh-nav-slider {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--dh-gold);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--dh-gold) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, width;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.dh-nav-btn {
+  position: relative;
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 6px 0 12px;
+  color: var(--dh-muted);
+  font: 600 13px/1.2 inherit;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: color 180ms ease;
+}
+
+.dh-nav-btn:hover,
+.dh-nav-btn[aria-current="true"] {
+  color: var(--dh-ink);
+}
+
+.dh-top-right {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: end;
+}
+
+.dh-blindbox-btn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--dh-gold) 42%, transparent);
+  background: color-mix(in srgb, var(--dh-gold) 13%, transparent);
+  color: var(--dh-gold);
+  font: 600 11.5px/1 inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color 160ms ease, transform 140ms ease;
+}
+
+.dh-blindbox-btn:hover {
+  background: color-mix(in srgb, var(--dh-gold) 24%, transparent);
+  transform: translateY(-1px);
+}
+
+.dh-wall-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 26px 38px 148px 36px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dh-gold) 42%, transparent) transparent;
+}
+.dh-stage-tracks::-webkit-scrollbar,
+.dh-wall-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.dh-stage-tracks::-webkit-scrollbar-track,
+.dh-wall-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dh-stage-tracks::-webkit-scrollbar-thumb,
+.dh-wall-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dh-gold) 36%, transparent);
+}
+.dh-stage-tracks::-webkit-scrollbar-thumb:hover,
+.dh-wall-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--dh-gold) 62%, transparent);
+}
+
+.dh-section {
+  margin-bottom: 48px;
+}
+
+.dh-sec-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.dh-sec-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.dh-sec-idx {
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--dh-gold);
+  opacity: 0.82;
+}
+
+.dh-sec-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--dh-ink);
+}
+
+.dh-sec-sub {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--dh-faint);
+  text-transform: uppercase;
+}
+
+.dh-sec-action {
+  border: 0;
+  background: transparent;
+  color: var(--dh-muted);
+  font: 600 11.5px/1 inherit;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 999px;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.dh-sec-action:hover {
+  color: var(--dh-gold);
+  background: var(--dh-surface);
+}
+
+/* ---- 板块 01：摊在桌面上的微倾黑胶雷达堆（悬停回正出碟 + 邻卡聚光降暗） ---- */
+.dh-radar-shelf {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 16px;
+  /* 对称负边距出血容器：借满 .dh-wall-scroll 左右 36px 留白，保持首卡左缘与标题齐平且完整包容默认/悬停阴影与出碟 */
+  margin: -34px -36px -56px -36px;
+  padding: 46px 46px 70px 40px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.dh-radar-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.dh-radar-card {
+  position: relative;
+  flex: 1 0 144px;
+  min-width: 144px;
+  max-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transform: translateY(var(--y-off, 0px));
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease,
+    filter 260ms ease;
+}
+
+.dh-radar-shelf:has(.dh-radar-card:hover) .dh-radar-card:not(:hover) {
+  opacity: 0.56;
+  filter: saturate(0.75);
+}
+
+.dh-radar-card:hover,
+.dh-radar-card.is-selected {
+  transform: translateY(-7px) rotate(0deg);
+  opacity: 1 !important;
+  filter: none !important;
+  z-index: 4;
+}
+
+.dh-radar-art-wrap {
+  position: relative;
+  width: 100%;
+  padding-right: 24px;
+  box-sizing: border-box;
+}
+
+.dh-radar-disc {
+  position: absolute;
+  top: 7%;
+  right: 9px;
+  height: 86%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%,
+      #0c1218 0 6%,
+      #e2bc82 7% 22%,
+      #141c24 23% 25%,
+      transparent 26% 100%
+    ),
+    repeating-radial-gradient(circle at 50% 50%,
+      rgba(220, 236, 252, 0.13) 0 1px,
+      rgba(26, 36, 48, 0.92) 1px 4px
+    ),
+    conic-gradient(from 25deg,
+      rgba(235, 244, 255, 0.24) 0deg,
+      rgba(20, 28, 38, 0.95) 55deg,
+      rgba(235, 244, 255, 0.18) 140deg,
+      rgba(16, 22, 30, 0.96) 220deg,
+      rgba(235, 244, 255, 0.26) 310deg,
+      rgba(235, 244, 255, 0.24) 360deg
+    );
+  box-shadow:
+    inset 0 0 0 1.5px rgba(220, 236, 252, 0.32),
+    0 12px 24px rgba(0, 0, 0, 0.52);
+  opacity: 0.96;
+  transform: translateX(0) rotate(0deg);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  pointer-events: none;
+}
+
+.dh-radar-card:hover .dh-radar-disc,
+.dh-radar-card.is-selected .dh-radar-disc {
+  transform: translateX(9px) rotate(52deg);
+  opacity: 1;
+}
+
+.dh-radar-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.38);
+  outline: 1px solid transparent;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0);
+}
+
+.dh-radar-card.is-selected .dh-radar-cover {
+  box-shadow:
+    0 18px 36px rgba(0, 0, 0, 0.44),
+    0 0 0 2px var(--dh-gold);
+}
+
+.dh-radar-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.03);
+}
+
+.dh-radar-code {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #f6efe4;
+  background: rgba(10, 18, 28, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.dh-radar-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--dh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-radar-tag {
+  font-size: 10.5px;
+  color: var(--dh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- 板块 02：旋转小黑胶红心种子胶囊 × 无框杂志目录流 ---- */
+.dh-seed-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.dh-seed-pill {
+  height: 34px;
+  padding: 3px 13px 3px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  color: var(--dh-muted);
+  font: 600 11.5px/1 inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.dh-seed-pill:hover {
+  border-color: color-mix(in srgb, var(--dh-gold) 44%, transparent);
+  color: var(--dh-ink);
+}
+
+.dh-seed-pill[aria-pressed="true"] {
+  border-color: var(--dh-gold);
+  background: color-mix(in srgb, var(--dh-gold) 16%, transparent);
+  color: var(--dh-ink);
+}
+
+.dh-seed-disc {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  position: relative;
+  flex: none;
+  background: radial-gradient(circle at 50% 50%, var(--dh-gold) 0 22%, #18222e 24% 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.dh-seed-disc img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dh-seed-disc::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dh-bg);
+  transform: translate(-50%, -50%);
+}
+
+.dh-seed-pill[aria-pressed="true"] .dh-seed-disc {
+  animation: dhSpin 7s linear infinite;
+}
+
+.dh-echo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 18px;
+}
+
+@media (max-width: 1220px) {
+  .dh-echo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- 板块 03：三幕破格杂志画报歌单（跨页特辑 + 12 列非对称拼贴 + 手风琴竖幅胶片画廊） ---- */
+.dh-zine-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* 第一幕：左图右文无遮挡跨页杂志特辑 */
+.dh-zine-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding: 14px 22px 14px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 220ms ease, background-color 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-zine-spread::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  background:
+    radial-gradient(
+      ellipse 78% 150% at 26% 50%,
+      color-mix(in srgb, var(--row-accent-color, rgb(214, 174, 120)) 22%, transparent) 0%,
+      color-mix(in srgb, var(--row-accent-color, rgb(214, 174, 120)) 8%, transparent) 52%,
+      transparent 86%
+    );
+  transition: --row-accent-color 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.dh-zine-spread > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dh-zine-spread:hover,
+.dh-zine-spread.is-selected {
+  border-color: color-mix(in srgb, var(--dh-gold) 48%, transparent);
+  background: var(--dh-surface-hover);
+  transform: translateY(-2px);
+}
+
+.dh-spread-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.32);
+}
+
+.dh-spread-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-zine-spread:hover .dh-spread-media img {
+  transform: scale(1.04);
+}
+
+.dh-spread-plays {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: #f6efe4;
+  background: rgba(10, 18, 28, 0.66);
+  backdrop-filter: blur(8px);
+}
+
+.dh-spread-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  padding: 6px 4px;
+}
+
+.dh-spread-kicker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dh-spread-kicker {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--dh-gold);
+}
+
+.dh-spread-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dh-ink);
+  background: color-mix(in srgb, var(--dh-gold) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dh-gold) 30%, transparent);
+}
+
+.dh-spread-title {
+  margin: 0;
+  font-family: "Playfair Display", "MiSans", Georgia, serif;
+  font-size: clamp(19px, 1.8vw, 24px);
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--dh-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-spread-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--dh-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-spread-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--dh-ink) 64%, transparent);
+}
+
+.dh-spread-stats i {
+  font-style: normal;
+  opacity: 0.45;
+}
+
+.dh-spread-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.dh-btn-sm {
+  height: 32px;
+  padding: 0 15px;
+  font-size: 12px;
+}
+
+.dh-spread-inspect {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dh-muted);
+  transition: color 160ms ease, transform 180ms ease;
+}
+
+.dh-zine-spread:hover .dh-spread-inspect {
+  color: var(--dh-gold);
+  transform: translateX(3px);
+}
+
+/* 第二幕：12 列非对称黄金拼贴 */
+.dh-zine-collage {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.dh-zc {
+  position: relative;
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease, border-color 200ms ease;
+}
+
+.dh-zc:hover {
+  transform: translateY(-4px);
+}
+
+.dh-zc.is-selected {
+  box-shadow: 0 0 0 2px var(--dh-gold), 0 18px 36px rgba(0, 0, 0, 0.36);
+}
+
+/* A 格：7 列电影宽幅银幕画框 */
+.dh-zc-wide {
+  grid-column: span 7;
+  min-height: 248px;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.3);
+}
+
+.dh-zc-wide img,
+.dh-zc-tall img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-zc-wide:hover img,
+.dh-zc-tall:hover img {
+  transform: scale(1.05);
+}
+
+.dh-zc-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 14, 22, 0.04) 0%, rgba(8, 14, 22, 0.16) 48%, rgba(8, 14, 22, 0.84) 100%);
+  pointer-events: none;
+}
+
+.dh-zc-glass-cap {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(10, 18, 28, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dh-zc-glass-cap strong,
+.dh-zc-tall-cap strong {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #f9f4ec;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-zc-glass-cap span,
+.dh-zc-tall-cap span {
+  font-size: 10.5px;
+  color: rgba(244, 238, 228, 0.78);
+}
+
+/* B 格：5 列拍立得透气留白手账卡 */
+.dh-zc-polaroid {
+  grid-column: span 5;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 10px 14px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--dh-line);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24);
+}
+
+html:not([data-dark-surface="true"]) .dh-zc-polaroid {
+  background: rgba(255, 252, 247, 0.92);
+  box-shadow: 0 12px 28px rgba(42, 32, 20, 0.1);
+}
+
+.dh-polaroid-art {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  display: block;
+}
+
+.dh-polaroid-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-zc-polaroid:hover .dh-polaroid-art img {
+  transform: scale(1.05);
+}
+
+.dh-polaroid-cap {
+  padding: 12px 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dh-polaroid-cap strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--dh-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-polaroid-cap span {
+  font-size: 10.5px;
+  color: var(--dh-muted);
+}
+
+/* C 格：5 列高挑 3:4 竖版画报 */
+.dh-zc-tall {
+  grid-column: span 5;
+  min-height: 244px;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.3);
+}
+
+.dh-zc-tall-cap {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* D / E 格：右侧 7 列上下双叠流光胶囊横卡 */
+.dh-zc-stack {
+  grid-column: span 7;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dh-zc-strip {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px 12px 12px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+}
+
+.dh-zc-strip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.72;
+  background: radial-gradient(
+    ellipse 58% 160% at 12% 50%,
+    color-mix(in srgb, var(--row-accent-color, rgb(255, 255, 255)) 16%, transparent) 0%,
+    transparent 82%
+  );
+  transition: --row-accent-color 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.dh-zc-strip > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dh-zc-strip:hover {
+  border-color: color-mix(in srgb, var(--dh-gold) 44%, transparent);
+  background: var(--dh-surface-hover);
+}
+
+.dh-strip-art {
+  width: 88px;
+  height: 88px;
+  border-radius: 11px;
+  overflow: hidden;
+  display: block;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.28);
+}
+
+.dh-strip-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dh-strip-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dh-strip-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dh-gold);
+}
+
+.dh-strip-info strong {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--dh-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-strip-info > span:last-child {
+  font-size: 11px;
+  color: var(--dh-muted);
+}
+
+.dh-strip-arrow {
+  font-size: 14px;
+  color: var(--dh-faint);
+  transition: color 160ms ease, transform 180ms ease;
+}
+
+.dh-zc-strip:hover .dh-strip-arrow {
+  color: var(--dh-gold);
+  transform: translate(2px, -2px);
+}
+
+/* 第三幕：可交互手风琴竖幅胶片画廊（悬停横向丝滑舒展 2.8 倍） */
+.dh-zine-filmstrip {
+  display: flex;
+  gap: 10px;
+  height: 216px;
+}
+
+.dh-film-slice {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+  text-align: left;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.3);
+  transition:
+    flex-grow 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease;
+}
+
+.dh-film-slice:hover,
+.dh-film-slice.is-selected {
+  flex-grow: 2.85;
+}
+
+.dh-film-slice.is-selected {
+  box-shadow: 0 0 0 2px var(--dh-gold), 0 18px 36px rgba(0, 0, 0, 0.4);
+}
+
+.dh-film-slice img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-film-slice:hover img {
+  transform: scale(1.04);
+}
+
+.dh-film-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 14, 22, 0.14) 0%, rgba(8, 14, 22, 0.25) 45%, rgba(8, 14, 22, 0.86) 100%);
+  pointer-events: none;
+}
+
+.dh-film-spine {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(248, 243, 235, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  max-height: 170px;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+}
+
+.dh-film-slice:hover .dh-film-spine,
+.dh-film-slice.is-selected .dh-film-spine {
+  opacity: 0;
+}
+
+.dh-film-detail {
+  position: absolute;
+  left: 14px;
+  right: 54px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 260ms ease 90ms, transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+  pointer-events: none;
+}
+
+.dh-film-slice:hover .dh-film-detail,
+.dh-film-slice.is-selected .dh-film-detail {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dh-film-detail strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #faf5ed;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dh-film-detail span {
+  font-size: 10.5px;
+  color: rgba(244, 238, 228, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-film-play {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--dh-gold);
+  color: var(--dh-gold-ink);
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 220ms ease 100ms, transform 260ms cubic-bezier(0.22, 1, 0.36, 1) 100ms;
+}
+
+.dh-film-slice:hover .dh-film-play,
+.dh-film-slice.is-selected .dh-film-play {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.dh-film-play:hover {
+  transform: scale(1.1);
+}
+
+/* ---- 板块 04：72px 巨型轮廓数字榜单海报带 × 风格大字排印文字墙 ---- */
+.dh-chart-ribbons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.dh-chart-ribbon {
+  position: relative;
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 18px 12px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.dh-chart-ribbon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.72;
+  background: radial-gradient(
+    ellipse 55% 160% at 10% 50%,
+    color-mix(in srgb, var(--row-accent-color, rgb(255, 255, 255)) 15%, transparent) 0%,
+    color-mix(in srgb, var(--row-accent-color, rgb(255, 255, 255)) 4%, transparent) 52%,
+    transparent 84%
+  );
+  transition: --row-accent-color 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.dh-chart-ribbon > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dh-chart-ribbon:hover,
+.dh-chart-ribbon.is-selected {
+  transform: translateX(4px);
+  border-color: color-mix(in srgb, var(--dh-gold) 48%, transparent);
+  background: var(--dh-surface-hover);
+}
+
+.dh-chart-ribbon:hover::after,
+.dh-chart-ribbon.is-selected::after {
+  opacity: 1;
+}
+
+.dh-chart-num {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--dh-faint);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--dh-surface);
+  transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.dh-chart-ribbon:hover .dh-chart-num,
+.dh-chart-ribbon.is-selected .dh-chart-num {
+  color: var(--dh-gold);
+  background: color-mix(in srgb, var(--dh-gold) 15%, transparent);
+  transform: translateX(2px);
+}
+
+.dh-chart-mid {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dh-chart-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.dh-chart-title-row strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--dh-ink);
+}
+
+.dh-chart-title-row span {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--dh-muted);
+  background: var(--dh-surface-hover);
+}
+
+.dh-chart-top3 {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--dh-muted);
+}
+
+.dh-chart-top3 span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-chart-top3 b {
+  font-weight: 600;
+  color: var(--dh-ink);
+  margin-right: 4px;
+}
+
+.dh-chart-art {
+  width: 82px;
+  height: 82px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-chart-ribbon:hover .dh-chart-art,
+.dh-chart-ribbon.is-selected .dh-chart-art {
+  transform: scale(1.04);
+}
+
+.dh-chart-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 风格与全球分榜 · 潮流杂志大字排印文字墙（Typography Wall） */
+.dh-typo-label {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--dh-faint);
+  margin-bottom: 12px;
+  text-transform: uppercase;
+}
+
+.dh-typo-wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+}
+
+.dh-typo-item {
+  position: relative;
+  border: 0;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dh-muted);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 180ms ease, background-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-typo-item img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  opacity: 0.84;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.dh-typo-item i {
+  font-style: normal;
+  font-size: 12px;
+  opacity: 0.42;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.dh-typo-item:hover,
+.dh-typo-item.is-selected {
+  color: var(--dh-ink);
+  background: var(--dh-surface-hover);
+  transform: translateY(-2px);
+}
+
+.dh-typo-item:hover img,
+.dh-typo-item.is-selected img {
+  opacity: 1;
+  transform: rotate(0deg) scale(1.12);
+}
+
+.dh-typo-item:hover i,
+.dh-typo-item.is-selected i {
+  opacity: 1;
+  color: var(--dh-gold);
+  transform: translate(2px, -2px);
+}
+
+.dh-empty {
+  padding: 26px 12px;
+  font-size: 12.5px;
+  color: var(--dh-muted);
+  text-align: center;
+}
+
+/* ============================================================================
+ * 光学纵深感四层空间重塑（Z-0 暗房暗角 → Z-1 抬升左展台 → Z-2 右栏海拔卡片 → Z-3 景深渐隐）
+ * ========================================================================== */
+.dh-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 88% 82% at 50% 44%, transparent 48%, rgba(4, 9, 15, 0.56) 100%),
+    radial-gradient(rgba(236, 226, 212, 0.08) 0.75px, transparent 0.75px);
+  background-size: 100% 100%, 26px 26px;
+}
+
+html:not([data-dark-surface="true"]) .dh-ambient::after {
+  background:
+    radial-gradient(ellipse 88% 82% at 50% 44%, transparent 52%, rgba(92, 76, 56, 0.14) 100%),
+    radial-gradient(rgba(26, 24, 21, 0.07) 0.75px, transparent 0.75px);
+  background-size: 100% 100%, 26px 26px;
+}
+
+/* Z-1：左侧常驻黑胶展台抬升为前层景深控制台，向右栏投射自然空间阴影 */
+.dh-stage {
+  z-index: 4;
+  background: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.032) 0%,
+    rgba(10, 18, 27, 0.42) 55%,
+    rgba(6, 12, 19, 0.62) 100%
+  );
+  box-shadow:
+    24px 0 68px rgba(0, 0, 0, 0.42),
+    inset -1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+html:not([data-dark-surface="true"]) .dh-stage {
+  background: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(238, 232, 223, 0.68) 60%,
+    rgba(226, 218, 206, 0.78) 100%
+  );
+  box-shadow:
+    20px 0 54px rgba(38, 30, 20, 0.11),
+    inset -1px 0 0 rgba(255, 255, 255, 0.6);
+}
+
+/* 黑胶封套双层真实接触阴影 + 盘面光学高光 */
+.dh-sleeve {
+  box-shadow:
+    0 28px 56px rgba(0, 0, 0, 0.56),
+    0 10px 22px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+html:not([data-dark-surface="true"]) .dh-sleeve {
+  box-shadow:
+    0 24px 48px rgba(34, 24, 14, 0.24),
+    0 6px 16px rgba(34, 24, 14, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+/* Z-2：右侧卷轴多海拔卡片与悬停纵深浮起 */
+.dh-radar-card,
+.dh-zine-hero,
+.dh-zine-card {
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+}
+
+.dh-radar-card .dh-radar-cover,
+.dh-zine-hero .dh-zine-cover,
+.dh-zine-card .dh-zine-cover {
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.36),
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-radar-card:hover .dh-radar-cover,
+.dh-zine-hero:hover .dh-zine-cover,
+.dh-zine-card:hover .dh-zine-cover {
+  transform: translateY(-4px) scale(1.018);
+  box-shadow:
+    0 18px 34px rgba(0, 0, 0, 0.34),
+    0 6px 14px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(228, 190, 134, 0.38);
+}
+
+.dh-chart-row,
+.dh-similar-row {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease,
+    box-shadow 260ms ease;
+}
+
+.dh-chart-row:hover,
+.dh-similar-row:hover {
+  transform: translateX(4px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+/* Z-3：右侧滚动卷轴顶部/底部柔和景深渐隐 */
+.dh-scroll {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 28px,
+    #000 calc(100% - 76px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 28px,
+    #000 calc(100% - 76px),
+    transparent 100%
+  );
+}
+
+/* ---- 板块 03：我的歌单 · 私人黑胶收藏匣（封面取色柔光 + 黑胶半抽 + 镜面扫光 + 邻卡聚光 + 左展台联动） ---- */
+.dh-sec-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dh-mine-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+}
+
+.dh-mine-filters[hidden] {
+  display: none;
+}
+
+.dh-mine-filter-btn {
+  border: 0;
+  background: transparent;
+  color: var(--dh-muted);
+  font: 600 11px/1 inherit;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.dh-mine-filter-btn:hover {
+  color: var(--dh-ink);
+}
+
+.dh-mine-filter-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--dh-gold) 20%, transparent);
+  color: var(--dh-gold);
+}
+
+.dh-crate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+  gap: 20px 18px;
+  margin: -10px -12px -14px -12px;
+  padding: 14px 14px 20px 14px;
+}
+
+.dh-crate-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  cursor: pointer;
+  min-width: 0;
+  outline: none;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    filter 240ms ease;
+}
+
+.dh-crate-card.is-entering {
+  animation: dhCrateRise 320ms cubic-bezier(0.22, 1, 0.36, 1) var(--crate-delay, 0ms) both;
+}
+
+@keyframes dhCrateRise {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.dh-crate-grid:has(.dh-crate-card:hover) .dh-crate-card:not(:hover) {
+  opacity: 0.62;
+  filter: saturate(0.8);
+}
+
+.dh-crate-card:hover,
+.dh-crate-card:focus-visible {
+  transform: translateY(-6px);
+  opacity: 1 !important;
+  filter: none !important;
+  z-index: 4;
+}
+
+.dh-crate-card.is-selected {
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+.dh-crate-glow {
+  position: absolute;
+  inset: -8px 4px 20px -8px;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 42% 48%,
+    color-mix(in srgb, var(--row-accent-color, rgb(224, 185, 127)) 38%, transparent) 0%,
+    transparent 72%
+  );
+  filter: blur(16px);
+  transition:
+    opacity 320ms ease,
+    --row-accent-color 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 0;
+}
+
+.dh-crate-card:hover .dh-crate-glow,
+.dh-crate-card.is-selected .dh-crate-glow {
+  opacity: 0.92;
+}
+
+.dh-crate-stage {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding-right: 18px;
+  box-sizing: border-box;
+}
+
+.dh-crate-disc {
+  position: absolute;
+  top: 7%;
+  right: 4px;
+  height: 86%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%,
+      #0c1218 0 6%,
+      #e2bc82 7% 22%,
+      #141c24 23% 25%,
+      transparent 26% 100%
+    ),
+    repeating-radial-gradient(circle at 50% 50%,
+      rgba(220, 236, 252, 0.13) 0 1px,
+      rgba(24, 34, 46, 0.92) 1px 4px
+    ),
+    conic-gradient(from 32deg,
+      rgba(235, 244, 255, 0.24) 0deg,
+      rgba(18, 26, 36, 0.96) 60deg,
+      rgba(235, 244, 255, 0.18) 145deg,
+      rgba(16, 22, 30, 0.96) 225deg,
+      rgba(235, 244, 255, 0.24) 315deg,
+      rgba(235, 244, 255, 0.24) 360deg
+    );
+  box-shadow:
+    inset 0 0 0 1.2px rgba(220, 236, 252, 0.28),
+    0 10px 20px rgba(0, 0, 0, 0.44);
+  transform: translateX(-6px) rotate(0deg);
+  opacity: 0.86;
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  pointer-events: none;
+}
+
+.dh-crate-card:hover .dh-crate-disc,
+.dh-crate-card.is-selected .dh-crate-disc {
+  transform: translateX(7px) rotate(42deg);
+  opacity: 1;
+}
+
+.dh-crate-sleeve {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--dh-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.34),
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: box-shadow 300ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-crate-card:hover .dh-crate-sleeve {
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.46),
+    0 4px 12px rgba(0, 0, 0, 0.26),
+    0 0 0 1px color-mix(in srgb, var(--dh-gold) 44%, transparent);
+}
+
+.dh-crate-card.is-selected .dh-crate-sleeve {
+  box-shadow:
+    0 20px 38px rgba(0, 0, 0, 0.44),
+    0 0 0 2px var(--dh-gold);
+}
+
+.dh-crate-sleeve img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.02);
+  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-crate-card:hover .dh-crate-sleeve img {
+  transform: scale(1.07);
+}
+
+.dh-crate-fallback {
+  font-size: 28px;
+  color: var(--dh-muted);
+}
+
+/* 0 首空歌单 / 封面暂缺时的不透明实体质感封套：彻底遮住背后黑胶盘杜绝透穿“破图感” */
+.dh-crate-sleeve.is-emblem-cover {
+  background:
+    radial-gradient(circle at 26% 18%, rgba(228, 190, 134, 0.16), transparent 56%),
+    linear-gradient(155deg, #1b2836 0%, #101923 58%, #0b121a 100%);
+}
+html:not([data-dark-surface="true"]) .dh-crate-sleeve.is-emblem-cover {
+  background:
+    radial-gradient(circle at 26% 18%, rgba(166, 125, 72, 0.16), transparent 56%),
+    linear-gradient(155deg, #ece4d8 0%, #dfd5c6 60%, #d5c9b8 100%);
+}
+.dh-crate-emblem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.dh-crate-emblem-ring {
+  position: absolute;
+  width: 56%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--dh-gold) 34%, transparent);
+  box-shadow: inset 0 0 0 8px rgba(255, 255, 255, 0.025);
+}
+.dh-crate-emblem-glyph {
+  position: relative;
+  font-size: 24px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--dh-gold) 84%, var(--dh-ink));
+  letter-spacing: 0;
+}
+.dh-crate-emblem.is-liked .dh-crate-emblem-glyph {
+  color: #e46c7a;
+}
+.dh-crate-emblem-kicker {
+  position: relative;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--dh-muted);
+  opacity: 0.85;
+}
+
+/* 悬停斜向镜面扫光 */
+.dh-crate-sheen {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 252, 244, 0.26) 49%,
+    transparent 63%
+  );
+  transform: translateX(-115%) skewX(-12deg);
+  pointer-events: none;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-crate-card:hover .dh-crate-sheen {
+  transform: translateX(115%) skewX(-12deg);
+}
+
+.dh-crate-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #f6efe4;
+  background: rgba(10, 16, 24, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+.dh-crate-badge-live {
+  display: none;
+  align-items: center;
+  gap: 5px;
+}
+
+.dh-crate-card.is-selected .dh-crate-badge-idle {
+  display: none;
+}
+
+.dh-crate-card.is-selected .dh-crate-badge-live {
+  display: inline-flex;
+}
+
+.dh-crate-card.is-selected .dh-crate-badge {
+  background: rgba(16, 22, 30, 0.84);
+  border-color: color-mix(in srgb, var(--dh-gold) 62%, transparent);
+  color: var(--dh-gold);
+}
+
+.dh-crate-live-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dh-gold);
+  box-shadow: 0 0 8px var(--dh-gold);
+  animation: dhLedPulse 1.8s ease-in-out infinite;
+}
+
+.dh-crate-play {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  z-index: 3;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 244, 224, 0.38);
+  background: rgba(14, 20, 28, 0.74);
+  backdrop-filter: blur(10px);
+  color: var(--dh-gold);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(6px) scale(0.88);
+  transition:
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.dh-crate-card:hover .dh-crate-play,
+.dh-crate-card.is-selected .dh-crate-play,
+.dh-crate-play:focus-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.dh-crate-play:hover {
+  background: var(--dh-gold);
+  border-color: var(--dh-gold);
+  color: var(--dh-gold-ink);
+  transform: scale(1.06);
+}
+
+.dh-crate-meta {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 12px;
+  min-width: 0;
+}
+
+.dh-crate-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--dh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-crate-sub {
+  font-size: 10.5px;
+  color: var(--dh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-mine-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.dh-mine-more {
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  color: var(--dh-muted);
+  font: 600 11.5px/1 inherit;
+  padding: 8px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+
+.dh-mine-more:hover {
+  color: var(--dh-gold);
+  border-color: color-mix(in srgb, var(--dh-gold) 46%, var(--dh-line));
+  background: color-mix(in srgb, var(--dh-gold) 10%, var(--dh-surface));
+  transform: translateY(-1px);
+}
+
+/* 未登录态精致磨砂黑胶引导卡 */
+.dh-mine-login {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--dh-gold) 28%, var(--dh-line));
+  background:
+    radial-gradient(ellipse 64% 120% at 8% 50%, color-mix(in srgb, var(--dh-gold) 14%, transparent) 0%, transparent 72%),
+    var(--dh-surface);
+  overflow: hidden;
+}
+
+.dh-mine-login-emblem {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  opacity: 0.92;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.34));
+  animation: dhSpin 20s linear infinite;
+}
+
+.dh-mine-login-emblem svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dh-mine-login-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dh-mine-login-kicker {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--dh-gold);
+  text-transform: uppercase;
+}
+
+.dh-mine-login-text strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dh-ink);
+}
+
+.dh-mine-login-text span {
+  font-size: 11.5px;
+  color: var(--dh-muted);
+}

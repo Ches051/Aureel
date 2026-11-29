@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-033 / Christopher J. Richardson
+Simpler Times
+
+科室：Piano Music
+编目范围：推荐补足
+相关人物：2:21
+访问范围：AUTHORIZED
+
+每日推荐：Simpler Times · Christopher J. Richardson · 专辑《Piano Music》 · 时长 2:21。
+
+研究记录
+1. 歌手：Christopher J. Richardson
+2. 专辑：Piano Music
+3. 时长：2:21
+
+设定参考：http://localhost:3000/song/detail?ids=1851044174
+本文为基于公开设定的档案式改写，非游戏原文。

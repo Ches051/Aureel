@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="zh-CN" data-ink="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AUREEL · 桌面歌词</title>
+  <style>
+    :root {
+      --dl-size: 29px;
+      --dl-base: rgba(244, 240, 234, 0.44);
+      --dl-hi: #f8dfa9;
+      --dl-hi-glow: rgba(246, 206, 134, 0.52);
+      --dl-sub: rgba(247, 241, 230, 0.80);
+      --dl-stroke: rgba(8, 12, 18, 0.88);
+      --dl-hover-bg: rgba(12, 20, 30, 0.58);
+      --dl-hover-bd: rgba(255, 255, 255, 0.14);
+      --dl-tag: rgba(244, 239, 230, 0.78);
+      --dl-btn-bg: rgba(255, 255, 255, 0.11);
+      --dl-btn-fg: rgba(247, 241, 230, 0.94);
+    }
+    /* 黑字模式：专为亮色 / 纯白桌面壁纸设计的高对比印刷碳黑 + 柔白光边 */
+    html[data-ink="dark"] {
+      --dl-base: rgba(22, 28, 36, 0.36);
+      --dl-hi: #11161d;
+      --dl-hi-glow: rgba(255, 255, 255, 0.82);
+      --dl-sub: rgba(24, 30, 38, 0.78);
+      --dl-stroke: rgba(255, 255, 255, 0.92);
+      --dl-hover-bg: rgba(248, 244, 237, 0.78);
+      --dl-hover-bd: rgba(22, 28, 36, 0.16);
+      --dl-tag: rgba(24, 30, 38, 0.76);
+      --dl-btn-bg: rgba(22, 28, 36, 0.08);
+      --dl-btn-fg: #182028;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    .dl-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 36px 26px 12px;
+      border-radius: 22px;
+      transition: background-color 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+      border: 1px solid transparent;
+      cursor: grab;
+    }
+    body.is-dragging .dl-wrap {
+      cursor: grabbing;
+      background: var(--dl-hover-bg);
+      border-color: rgba(243, 196, 133, 0.34);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+    }
+    body.is-locked .dl-wrap {
+      cursor: default;
+    }
+    body:not(.is-locked) .dl-wrap:hover {
+      background: var(--dl-hover-bg);
+      border-color: var(--dl-hover-bd);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+    }
+    .dl-bar {
+      position: absolute;
+      top: 8px;
+      left: 16px;
+      right: 16px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-4px);
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body:not(.is-locked) .dl-wrap:hover .dl-bar,
+    body.is-dragging .dl-bar {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .dl-drag-hint {
+      flex: 1 1 auto;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .dl-grip {
+      font-size: 11px;
+      color: #c9a876;
+      letter-spacing: -1px;
+      flex: none;
+    }
+    .dl-track-tag {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--dl-tag);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: 0.03em;
+    }
+    .dl-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex: none;
+    }
+    .dl-btn {
+      border: 0;
+      height: 24px;
+      min-width: 24px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--dl-btn-bg);
+      color: var(--dl-btn-fg);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 140ms ease, color 140ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .dl-btn:hover {
+      background: rgba(201, 168, 118, 0.28);
+      color: var(--dl-hi);
+    }
+    .dl-btn.dl-close:hover {
+      transform: rotate(90deg);
+    }
+    /* 锁定穿透态原位解锁胶囊 */
+    .dl-unlock-pill {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-4px);
+      height: 26px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(243, 196, 133, 0.42);
+      background: rgba(12, 20, 30, 0.84);
+      color: #f6e2c2;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+      z-index: 10;
+    }
+    body.is-locked.show-unlock .dl-unlock-pill {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+    .dl-unlock-pill:hover {
+      background: rgba(243, 196, 133, 0.26);
+      color: #fff;
+    }
+
+    .dl-lines {
+      width: 100%;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .dl-cur {
+      max-width: none;
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      flex-wrap: nowrap;
+      overflow: visible;
+      font-size: calc(var(--dl-size) * var(--dl-fit, 1));
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: 0.03em;
+      padding: 3px 4px 1px;
+      white-space: pre;
+    }
+    .dl-cur.is-entering {
+      animation: dlLineRise 270ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes dlLineRise {
+      0% {
+        opacity: 0.16;
+        transform: translateY(9px) scale(0.985);
+        filter: blur(2.5px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+      }
+    }
+    /* 双层 GPU clip-path 卡拉OK字块：底层保清晰描边，顶层 60fps 丝滑扫光 + 弹性微抬升 */
+    .dl-w {
+      position: relative;
+      display: inline-block;
+      color: var(--dl-base);
+      text-shadow:
+        0 2px 9px var(--dl-stroke),
+        0 0 2px var(--dl-stroke),
+        1px 1px 0 var(--dl-stroke),
+        -1px -1px 0 var(--dl-stroke);
+      transform: translateY(var(--lift, 0px));
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .dl-w-hi {
+      position: absolute;
+      inset: 0;
+      color: var(--dl-hi);
+      text-shadow:
+        0 0 12px var(--dl-hi-glow),
+        0 2px 8px var(--dl-stroke),
+        1px 1px 0 var(--dl-stroke),
+        -1px -1px 0 var(--dl-stroke);
+      clip-path: inset(0 var(--clip, 100%) 0 0);
+      pointer-events: none;
+      will-change: clip-path;
+    }
+    .dl-sub {
+      max-width: 96%;
+      font-size: calc(var(--dl-size) * 0.50);
+      font-weight: 500;
+      line-height: 1.28;
+      letter-spacing: 0.02em;
+      color: var(--dl-sub);
+      text-shadow:
+        0 1px 8px var(--dl-stroke),
+        0 0 2px var(--dl-stroke),
+        0.5px 0.5px 0 var(--dl-stroke);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dl-sub.is-entering {
+      animation: dlSubFade 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes dlSubFade {
+      0% { opacity: 0.15; transform: translateY(5px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .dl-sub:empty { display: none; }
+  </style>
+</head>
+<body>
+  <div class="dl-wrap" id="dl-wrap">
+    <button type="button" class="dl-unlock-pill" id="dl-unlock" aria-label="点击解锁桌面歌词穿透">🔓 点击解锁</button>
+    <div class="dl-bar">
+      <div class="dl-drag-hint">
+        <span class="dl-grip" aria-hidden="true">⋮⋮</span>
+        <span class="dl-track-tag" id="dl-track">AUREEL · 按住拖动位置</span>
+      </div>
+      <div class="dl-controls">
+        <button type="button" class="dl-btn" id="dl-prev" data-hint="上一首" aria-label="上一首">⏮</button>
+        <button type="button" class="dl-btn" id="dl-play" data-hint="播放 / 暂停" aria-label="播放 / 暂停">▶</button>
+        <button type="button" class="dl-btn" id="dl-next" data-hint="下一首" aria-label="下一首">⏭</button>
+        <button type="button" class="dl-btn" id="dl-ink" data-hint="切换白字 / 黑字（适配深浅壁纸）" aria-label="切换黑白字">◐</button>
+        <button type="button" class="dl-btn" id="dl-smaller" data-hint="缩小字号" aria-label="缩小字号">A-</button>
+        <button type="button" class="dl-btn" id="dl-bigger" data-hint="放大字号" aria-label="放大字号">A+</button>
+        <button type="button" class="dl-btn" id="dl-lock" data-hint="锁定穿透（悬停顶部胶囊可解锁）" aria-label="锁定穿透">🔒</button>
+        <button type="button" class="dl-btn dl-close" id="dl-close" data-hint="关闭桌面歌词" aria-label="关闭桌面歌词">×</button>
+      </div>
+    </div>
+    <div class="dl-lines">
+      <div class="dl-cur" id="dl-cur"></div>
+      <div class="dl-sub" id="dl-sub"></div>
+    </div>
+  </div>
+  <script>
+    const api = window.__WALNUT_LYRICS__;
+    const wrapEl = document.getElementById("dl-wrap");
+    const unlockBtn = document.getElementById("dl-unlock");
+    const curEl = document.getElementById("dl-cur");
+    const subEl = document.getElementById("dl-sub");
+    const trackEl = document.getElementById("dl-track");
+    const playBtn = document.getElementById("dl-play");
+    const inkBtn = document.getElementById("dl-ink");
+
+    let isLocked = false;
+    let isDragging = false;
+    let tempInteractive = false;
+    let baseTrackTag = "AUREEL · 按住拖动位置";
+
+    let fontSize = Number(localStorage.getItem("walnut_dl_font_size") || 29);
+    const fitCurrentLineScale = () => {
+      curEl.style.setProperty("--dl-fit", "1");
+      const avail = Math.max(120, (curEl.parentElement?.clientWidth || window.innerWidth) - 12);
+      const needed = curEl.scrollWidth;
+      if (needed > avail && needed > 0) {
+        const ratio = Math.max(0.56, Math.min(1, avail / needed));
+        curEl.style.setProperty("--dl-fit", ratio.toFixed(3));
+      }
+    };
+    const applyFontSize = () => {
+      fontSize = Math.max(18, Math.min(44, fontSize));
+      document.documentElement.style.setProperty("--dl-size", fontSize + "px");
+      try { localStorage.setItem("walnut_dl_font_size", String(fontSize)); } catch {}
+      requestAnimationFrame(fitCurrentLineScale);
+    };
+    applyFontSize();
+    window.addEventListener("resize", () => requestAnimationFrame(fitCurrentLineScale));
+
+    let inkMode = localStorage.getItem("walnut_dl_ink") === "dark" ? "dark" : "light";
+    const applyInkMode = () => {
+      document.documentElement.dataset.ink = inkMode;
+      inkBtn.textContent = inkMode === "light" ? "○" : "●";
+      inkBtn.setAttribute("data-hint", inkMode === "light" ? "当前白字 · 点击切换黑字（浅色壁纸）" : "当前黑字 · 点击切换白字（深色壁纸）");
+      try { localStorage.setItem("walnut_dl_ink", inkMode); } catch {}
+    };
+    applyInkMode();
+
+    // 主进程 120Hz 原生 DIP 拖拽
+    wrapEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || isLocked) return;
+      if (e.target.closest("button")) return;
+      e.preventDefault();
+      isDragging = true;
+      document.body.classList.add("is-dragging");
+      api?.startDrag();
+    });
+    const endDrag = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.classList.remove("is-dragging");
+      api?.endDrag();
+    };
+    window.addEventListener("mouseup", endDrag);
+    window.addEventListener("blur", endDrag);
+
+    // 锁定穿透态顶部居中原位解锁胶囊
+    const setUnlockInteractive = (on) => {
+      document.body.classList.toggle("show-unlock", on);
+      if (tempInteractive !== on) {
+        tempInteractive = on;
+        api?.setTempInteractive(on);
+      }
+    };
+    window.addEventListener("mousemove", (e) => {
+      if (!isLocked) return;
+      const rect = unlockBtn.getBoundingClientRect();
+      const inPill =
+        e.clientX >= rect.left - 12 &&
+        e.clientX <= rect.right + 12 &&
+        e.clientY >= 0 &&
+        e.clientY <= rect.bottom + 10;
+      setUnlockInteractive(inPill);
+    });
+    document.addEventListener("mouseleave", () => {
+      if (isLocked) setUnlockInteractive(false);
+    });
+    unlockBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setUnlockInteractive(false);
+      api?.setLocked(false);
+    });
+
+    document.getElementById("dl-prev").addEventListener("click", () => api?.sendAction("prev"));
+    playBtn.addEventListener("click", () => api?.sendAction("toggle-play"));
+    document.getElementById("dl-next").addEventListener("click", () => api?.sendAction("next"));
+    inkBtn.addEventListener("click", () => {
+      inkMode = inkMode === "light" ? "dark" : "light";
+      applyInkMode();
+      trackEl.textContent = inkBtn.getAttribute("data-hint") || baseTrackTag;
+    });
+    document.getElementById("dl-smaller").addEventListener("click", () => { fontSize -= 2; applyFontSize(); });
+    document.getElementById("dl-bigger").addEventListener("click", () => { fontSize += 2; applyFontSize(); });
+    document.getElementById("dl-lock").addEventListener("click", () => api?.setLocked(true));
+    document.getElementById("dl-close").addEventListener("click", () => api?.close());
+
+    document.querySelectorAll(".dl-btn[data-hint]").forEach((btn) => {
+      btn.addEventListener("mouseenter", () => {
+        trackEl.textContent = btn.getAttribute("data-hint") || baseTrackTag;
+      });
+      btn.addEventListener("mouseleave", () => {
+        trackEl.textContent = baseTrackTag;
+      });
+    });
+
+    api?.onLockState((locked) => {
+      isLocked = Boolean(locked);
+      document.body.classList.toggle("is-locked", isLocked);
+      if (!isLocked) {
+        tempInteractive = false;
+        document.body.classList.remove("show-unlock");
+      } else {
+        endDrag();
+      }
+    });
+
+    // ===== 60fps 逐字卡拉OK / 逐行渐进流光渲染引擎 =====
+    let lyricState = {
+      key: "",
+      playing: false,
+      audioTime: 0,
+      sentAt: Date.now(),
+      lineStart: 0,
+      lineEnd: 0,
+      words: null,
+    };
+    let wordNodes = []; // [{ wrap, hi, s, e }]
+    let rafId = 0;
+
+    function buildWordSpans(text, words, lineStart, lineEnd) {
+      curEl.innerHTML = "";
+      wordNodes = [];
+      const list = Array.isArray(words) && words.length > 0
+        ? words
+        : [{ t: text || "AUREEL", s: lineStart, e: lineEnd }];
+      const frag = document.createDocumentFragment();
+      for (const w of list) {
+        const span = document.createElement("span");
+        span.className = "dl-w";
+        span.textContent = w.t;
+        const hi = document.createElement("span");
+        hi.className = "dl-w-hi";
+        hi.setAttribute("aria-hidden", "true");
+        hi.textContent = w.t;
+        span.appendChild(hi);
+        frag.appendChild(span);
+        wordNodes.push({ wrap: span, hi, s: Number(w.s) || 0, e: Number(w.e) || 0 });
+      }
+      curEl.appendChild(frag);
+      fitCurrentLineScale();
+    }
+
+    function replayEnterAnim(el) {
+      el.classList.remove("is-entering");
+      void el.offsetWidth;
+      el.classList.add("is-entering");
+    }
+
+    function paintKaraokeFrame() {
+      if (!wordNodes.length) return;
+      const nowSec = lyricState.playing
+        ? lyricState.audioTime + Math.max(0, (Date.now() - lyricState.sentAt) / 1000)
+        : lyricState.audioTime;
+
+      const hasTimeline = lyricState.lineEnd > lyricState.lineStart + 0.05;
+      for (let i = 0; i < wordNodes.length; i++) {
+        const node = wordNodes[i];
+        let p = 1;
+        if (hasTimeline) {
+          const spanDur = Math.max(0.06, (node.e > node.s ? node.e : lyricState.lineEnd) - node.s);
+          p = (nowSec - node.s) / spanDur;
+          p = p < 0 ? 0 : p > 1 ? 1 : p;
+        }
+        const clipRight = ((1 - p) * 100).toFixed(2) + "%";
+        node.hi.style.setProperty("--clip", clipRight);
+        // 逐字微抬升：只在当前正在唱的字（0 < p < 1）或刚唱完的瞬时给出轻盈呼吸浮起
+        const isMultiWord = wordNodes.length > 1;
+        const lift = isMultiWord && p > 0.02 && p < 0.98
+          ? (-2.2 * Math.sin(p * Math.PI)).toFixed(2) + "px"
+          : "0px";
+        node.wrap.style.setProperty("--lift", lift);
+      }
+    }
+
+    function tickRaf() {
+      paintKaraokeFrame();
+      if (lyricState.playing) {
+        rafId = requestAnimationFrame(tickRaf);
+      } else {
+        rafId = 0;
+      }
+    }
+
+    function ensureRaf() {
+      paintKaraokeFrame();
+      if (lyricState.playing && !rafId) {
+        rafId = requestAnimationFrame(tickRaf);
+      } else if (!lyricState.playing && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    buildWordSpans("AUREEL", null, 0, 0);
+    paintKaraokeFrame();
+
+    api?.onUpdate((p) => {
+      if (!p) return;
+      const text = p.current || p.title || "AUREEL";
+      const subText = p.trans || p.next || "";
+      const wordsLen = Array.isArray(p.words) ? p.words.length : 0;
+      const startSig = Math.round((Number(p.lineStart) || 0) * 100);
+      const nextKey = `${p.trackId ?? 0}|${p.lineIndex ?? -1}|${wordsLen}|${startSig}|${text}`;
+      const lineChanged = nextKey !== lyricState.key;
+
+      lyricState.key = nextKey;
+      lyricState.playing = Boolean(p.playing);
+      lyricState.audioTime = Number(p.audioTime) || 0;
+      lyricState.sentAt = Number(p.sentAt) || Date.now();
+      lyricState.lineStart = Number(p.lineStart) || 0;
+      lyricState.lineEnd = Number(p.lineEnd) || 0;
+      lyricState.words = Array.isArray(p.words) ? p.words : null;
+
+      if (lineChanged) {
+        buildWordSpans(text, lyricState.words, lyricState.lineStart, lyricState.lineEnd);
+        replayEnterAnim(curEl);
+      }
+      if (subEl.textContent !== subText) {
+        subEl.textContent = subText;
+        if (subText) replayEnterAnim(subEl);
+      }
+
+      baseTrackTag = p.artist ? `${p.title} — ${p.artist}` : (p.title || "AUREEL · 按住拖动位置");
+      if (!document.querySelector(".dl-btn[data-hint]:hover")) {
+        trackEl.textContent = baseTrackTag;
+      }
+      playBtn.textContent = p.playing ? "❚❚" : "▶";
+      ensureRaf();
+    });
+  </script>
+</body>
+</html>

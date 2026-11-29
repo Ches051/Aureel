@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Sonnet 骨架 · Pixi</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #080706; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  canvas { box-shadow: 0 24px 80px rgba(0,0,0,.65); }
+  #hud { position: fixed; left: 12px; bottom: 10px; color: #8a6a44; font: 11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="hud">Pixi 骨架 · 外框 / 巨字 / 墨烟 / 固定几何 / 装饰 / 暗角</div>
+<script>
+  // 出错就写在页面上，不要留一个白屏去崩浏览器
+  window.addEventListener('error', (e) => {
+    const hud = document.getElementById('hud');
+    if (hud) { hud.style.color = '#e0662a'; hud.textContent = 'ERR: ' + (e.message || e.error); }
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const hud = document.getElementById('hud');
+    if (hud) { hud.style.color = '#e0662a'; hud.textContent = 'ERR: ' + (e.reason && e.reason.message ? e.reason.message : e.reason); }
+  });
+</script>
+<script type="module">
+import { mountSonnetSkeleton } from '/src/sonnet-skeleton.ts';
+
+const cv = document.getElementById('cv');
+const pv = await mountSonnetSkeleton(cv, new URLSearchParams(location.search).get('seed') || 'walnut');
+const qs = new URLSearchParams(location.search);
+// 真歌词（yrc 解析出的逐词时间）
+try {
+  const data = await (await fetch('/lyrics/reminder.json')).json();
+  pv.setLines(data.lines);
+} catch (e) { console.warn('[sonnet] 歌词没加载', e); }
+const t0 = parseFloat(qs.get('t') || '0');
+pv.render(t0);
+document.getElementById('hud').textContent += ` · geo=${pv.geoVariant} · t=${t0}`;
+window.__frameReady = true;
+if (!qs.has('t')) {
+  const start = performance.now();
+  const loop = () => { pv.render((performance.now() - start) / 1000); requestAnimationFrame(loop); };
+  loop();
+}
+
+// ?scan：把一段时间扫一遍，找出「一次跳很多字」的时刻（判断是否整行一下亮）
+if (qs.has('scan')) {
+  const from = parseFloat(qs.get('from') || '28');
+  const to = parseFloat(qs.get('to') || '35');
+  let prevLit = 0, maxJump = 0, jumpAt = 0, minPrev = 1;
+  for (let t = from; t <= to; t += 0.05) {
+    pv.render(t);
+    const d = pv.dbg;
+    if (d.lit - prevLit > maxJump) { maxJump = d.lit - prevLit; jumpAt = t; }
+    prevLit = d.lit;
+    if (d.prevAlpha < minPrev) minPrev = d.prevAlpha;
+  }
+  const hud = document.getElementById('hud');
+  hud.style.color = '#f3c088';
+  hud.textContent = `scan ${from}–${to}s | 单步最多 +${maxJump} 字 @ t=${jumpAt.toFixed(2)} | prevAlpha 最低 ${minPrev.toFixed(2)}`;
+  pv.render(jumpAt);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IEC 60094 · Blender 全新真实磁带预览台</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: radial-gradient(ellipse at 44% 38%, #f3efe7 0%, #e3dcd0 58%, #cfc6b8 100%);
+        color: #1c1915;
+        transition: background 280ms ease, color 220ms ease;
+      }
+      body.dark-studio {
+        background: radial-gradient(ellipse at 44% 40%, #24272b 0%, #141619 58%, #090b0d 100%);
+        color: #eceae4;
+      }
+      #canvas-host {
+        position: fixed;
+        inset: 0;
+      }
+      .lab-header {
+        position: fixed;
+        top: 24px;
+        left: 28px;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .lab-header .kicker {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        opacity: 0.52;
+        text-transform: uppercase;
+      }
+      .lab-header h1 {
+        margin: 5px 0 0;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .lab-header p {
+        margin: 4px 0 0;
+        font-size: 12px;
+        opacity: 0.56;
+      }
+      .lab-panel {
+        position: fixed;
+        top: 22px;
+        right: 24px;
+        width: 320px;
+        max-height: calc(100vh - 44px);
+        overflow-y: auto;
+        z-index: 12;
+        padding: 16px 18px;
+        border-radius: 20px;
+        background: rgba(252, 249, 244, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        backdrop-filter: blur(28px) saturate(1.25);
+        -webkit-backdrop-filter: blur(28px) saturate(1.25);
+        box-shadow: 0 24px 64px rgba(24, 18, 12, 0.16);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      body.dark-studio .lab-panel {
+        background: rgba(20, 22, 26, 0.76);
+        border-color: rgba(255, 255, 255, 0.11);
+        box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62);
+      }
+      .lab-sec-title {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        opacity: 0.48;
+        margin-bottom: 6px;
+        text-transform: uppercase;
+      }
+      .pill-row {
+        display: flex;
+        gap: 3px;
+        padding: 3px;
+        border-radius: 10px;
+        background: rgba(29, 26, 22, 0.065);
+      }
+      body.dark-studio .pill-row {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .pill-btn {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        opacity: 0.66;
+        font: 600 11px/1.2 inherit;
+        padding: 7px 4px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+      }
+      .pill-btn:hover { opacity: 1; }
+      .pill-btn[aria-pressed="true"] {
+        background: #1c1915;
+        color: #f4f1ea;
+        opacity: 1;
+      }
+      body.dark-studio .pill-btn[aria-pressed="true"] {
+        background: #eceae4;
+        color: #121417;
+      }
+      .ctrl-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .action-btn {
+        border: 0;
+        height: 32px;
+        padding: 0 13px;
+        border-radius: 999px;
+        font: 600 12px/1 inherit;
+        cursor: pointer;
+        background: #1c1915;
+        color: #f4f1ea;
+        white-space: nowrap;
+        transition: transform 120ms ease, opacity 140ms ease;
+      }
+      .action-btn:hover { opacity: 0.88; }
+      .action-btn:active { transform: scale(0.97); }
+      .action-btn.ghost {
+        background: rgba(29, 26, 22, 0.08);
+        color: inherit;
+      }
+      body.dark-studio .action-btn {
+        background: #eceae4;
+        color: #121417;
+      }
+      body.dark-studio .action-btn.ghost {
+        background: rgba(255, 255, 255, 0.09);
+        color: #eceae4;
+      }
+      input[type="range"] {
+        width: 100%;
+        accent-color: #c87b46;
+        cursor: pointer;
+      }
+      .mono-readout {
+        display: flex;
+        justify-content: space-between;
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 11px;
+        opacity: 0.65;
+        margin-top: 4px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      .field label {
+        font-size: 11px;
+        opacity: 0.58;
+      }
+      .field input[type="text"] {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 9px;
+        border: 1px solid rgba(29, 26, 22, 0.14);
+        background: rgba(255, 255, 255, 0.65);
+        color: inherit;
+        font: 500 12px/1 inherit;
+        outline: none;
+      }
+      body.dark-studio .field input[type="text"] {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+      .status-bar {
+        position: fixed;
+        left: 28px;
+        bottom: 22px;
+        z-index: 10;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: rgba(252, 249, 244, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        backdrop-filter: blur(18px);
+        font-size: 11.5px;
+        opacity: 0.85;
+      }
+      body.dark-studio .status-bar {
+        background: rgba(20, 22, 26, 0.76);
+        border-color: rgba(255, 255, 255, 0.11);
+      }
+    </style>
+  </head>
+  <body class="dark-studio">
+    <div id="canvas-host"></div>
+
+    <header class="lab-header">
+      <div class="kicker">BLENDER 5.3 · IEC 60094 · 100.4 × 63.8 × 12.1 MM</div>
+      <h1>全新真实结构磁带</h1>
+      <p>独立 Blender 原创建模 · 未改动现有播放器 · 左键拖拽旋转 · 滚轮缩放</p>
+    </header>
+
+    <aside class="lab-panel" aria-label="磁带控制面板">
+      <div>
+        <div class="lab-sec-title">真实走带物理（面积守恒）</div>
+        <div class="ctrl-row" style="margin-bottom: 8px">
+          <button type="button" class="action-btn" id="btn-play">❚❚ 暂停走带</button>
+          <button type="button" class="action-btn ghost" id="btn-speed" aria-pressed="false">1× 实速</button>
+          <button type="button" class="action-btn ghost" id="btn-studio">亮棚</button>
+        </div>
+        <input type="range" id="progress-slider" min="0" max="1000" value="240" aria-label="播放进度" />
+        <div class="mono-readout">
+          <span id="readout-pct">24.0%</span>
+          <span id="readout-radii">L: 21.7mm · R: 15.1mm</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="lab-sec-title">收藏级外壳工艺</div>
+        <div class="pill-row" role="group" aria-label="外壳材质">
+          <button type="button" class="pill-btn" data-shell="smoke" aria-pressed="true">烟熏黑透</button>
+          <button type="button" class="pill-btn" data-shell="clear" aria-pressed="false">水晶全透</button>
+          <button type="button" class="pill-btn" data-shell="champagne" aria-pressed="false">香槟磨砂</button>
+          <button type="button" class="pill-btn" data-shell="studio" aria-pressed="false">黑胶哑光</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="lab-sec-title">工业观察机位</div>
+        <div class="pill-row" role="group" aria-label="观察机位">
+          <button type="button" class="pill-btn" data-cam="iso" aria-pressed="true">立体特写</button>
+          <button type="button" class="pill-btn" data-cam="front" aria-pressed="false">正视</button>
+          <button type="button" class="pill-btn" data-cam="head" aria-pressed="false">磁头舱</button>
+          <button type="button" class="pill-btn" data-cam="back" aria-pressed="false">机械背面</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="lab-sec-title">实体棉纸贴纸（封面 + 歌名 + 作者）</div>
+        <div class="field">
+          <label for="in-title">歌曲名称</label>
+          <input id="in-title" type="text" value="晴天" />
+        </div>
+        <div class="field">
+          <label for="in-artist">作者 / 歌手</label>
+          <input id="in-artist" type="text" value="周杰伦" />
+        </div>
+        <div class="ctrl-row">
+          <button type="button" class="action-btn ghost" id="btn-fetch-song" style="flex: 1">↻ 切换真实曲目封面</button>
+          <label class="action-btn ghost" style="display:inline-flex;align-items:center;cursor:pointer">
+            本地封面
+            <input type="file" id="in-cover-file" accept="image/*" hidden />
+          </label>
+        </div>
+      </div>
+    </aside>
+
+    <div class="status-bar" id="status-bar">正在加载 Blender 原创 IEC 60094 磁带…</div>
+    <script type="module" src="/src/cassette-lab.ts"></script>
+  </body>
+</html>

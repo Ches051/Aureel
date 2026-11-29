@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>歌词 PV · 真歌真词（相机跟踪版）</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0a09; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  canvas { box-shadow: 0 20px 70px rgba(0,0,0,.6); }
+  #bar {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; padding: 8px 14px;
+    background: #17130f; border: 1px solid #2e2620; border-radius: 999px;
+    color: #f3c088; font: 12px/1.4 ui-monospace, monospace; user-select: none;
+  }
+  #bar button { background: #2a211a; color: #f3c088; border: 1px solid #3a2f26; border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; }
+  #seek { width: 320px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="bar">
+  <button id="play">▶ 播放</button>
+  <input id="seek" type="range" min="0" max="1000" value="0">
+  <span id="clock">00:00.0</span>
+  <span id="stat" style="color:#6b6055"></span>
+</div>
+<audio id="au" src="/audio/reminder.mp3" preload="auto"></audio>
+<script type="module">
+import { createLyricPv } from '/src/lyric-pv.ts';
+
+const au = document.getElementById('au');
+const cv = document.getElementById('cv');
+const clock = document.getElementById('clock');
+const seek = document.getElementById('seek');
+const btn = document.getElementById('play');
+
+const data = await (await fetch('/lyrics/reminder.json')).json();
+const pv = createLyricPv(cv, data.lines, { width: 1280, height: 720, cameraIntensity: 0.75 });
+const s = pv.stats();
+document.getElementById('stat').textContent =
+  `${s.lines} 行 / ${s.chunks} 块 · fit ${s.fits.map(v => Math.round(v * 100) + '%').join(' ')} · cam ${s.cameraIntensity} track ${s.trackingFactor}`;
+
+const qs = new URLSearchParams(location.search);
+if (qs.has('t')) {
+  pv.render(parseFloat(qs.get('t')));
+  document.getElementById('bar').style.display = 'none';
+  window.__frameReady = true;
+} else {
+  const loop = () => {
+    pv.render(au.currentTime);
+    clock.textContent = `${String(Math.floor(au.currentTime / 60)).padStart(2, '0')}:${(au.currentTime % 60).toFixed(1).padStart(4, '0')}`;
+    seek.value = String(Math.round((au.currentTime / (au.duration || 219)) * 1000));
+    requestAnimationFrame(loop);
+  };
+  btn.addEventListener('click', () => { au.paused ? au.play() : au.pause(); btn.textContent = au.paused ? '▶ 播放' : '⏸ 暂停'; });
+  seek.addEventListener('input', () => { au.currentTime = (Number(seek.value) / 1000) * (au.duration || 219); });
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); au.paused ? au.play() : au.pause(); btn.textContent = au.paused ? '▶ 播放' : '⏸ 暂停'; }
+    if (e.code === 'ArrowRight') au.currentTime = Math.min(au.duration - 0.2, au.currentTime + 5);
+    if (e.code === 'ArrowLeft') au.currentTime = Math.max(0, au.currentTime - 5);
+  });
+  loop();
+}
+</script>
+</body>
+</html>

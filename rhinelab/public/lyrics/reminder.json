@@ -1,0 +1,3177 @@
+{
+ "songId": 442869469,
+ "name": "Reminder",
+ "lines": [
+  {
+   "startTime": 11.61,
+   "endTime": 14.25,
+   "fullText": "Recommend play my song on the radio",
+   "words": [
+    {
+     "text": "Recommend ",
+     "startTime": 11.61,
+     "endTime": 12.39
+    },
+    {
+     "text": "play ",
+     "startTime": 12.39,
+     "endTime": 12.54
+    },
+    {
+     "text": "my ",
+     "startTime": 12.54,
+     "endTime": 12.66
+    },
+    {
+     "text": "song ",
+     "startTime": 12.66,
+     "endTime": 13.2
+    },
+    {
+     "text": "on ",
+     "startTime": 13.2,
+     "endTime": 13.35
+    },
+    {
+     "text": "the ",
+     "startTime": 13.35,
+     "endTime": 13.47
+    },
+    {
+     "text": "radio",
+     "startTime": 13.47,
+     "endTime": 14.25
+    }
+   ]
+  },
+  {
+   "startTime": 14.58,
+   "endTime": 17.22,
+   "fullText": "You too busy tryna find that blue-eyed soul",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 14.58,
+     "endTime": 14.79
+    },
+    {
+     "text": "too ",
+     "startTime": 14.79,
+     "endTime": 14.97
+    },
+    {
+     "text": "busy ",
+     "startTime": 14.97,
+     "endTime": 15.33
+    },
+    {
+     "text": "tryna ",
+     "startTime": 15.33,
+     "endTime": 15.66
+    },
+    {
+     "text": "find ",
+     "startTime": 15.66,
+     "endTime": 15.96
+    },
+    {
+     "text": "that ",
+     "startTime": 15.96,
+     "endTime": 16.11
+    },
+    {
+     "text": "blue",
+     "startTime": 16.11,
+     "endTime": 16.59
+    },
+    {
+     "text": "-",
+     "startTime": 16.59,
+     "endTime": 16.71
+    },
+    {
+     "text": "eyed ",
+     "startTime": 16.71,
+     "endTime": 16.8
+    },
+    {
+     "text": "soul",
+     "startTime": 16.8,
+     "endTime": 17.22
+    }
+   ]
+  },
+  {
+   "startTime": 17.46,
+   "endTime": 20.28,
+   "fullText": "I let my black hair grow and my **** smoke",
+   "words": [
+    {
+     "text": "I ",
+     "startTime": 17.46,
+     "endTime": 17.61
+    },
+    {
+     "text": "let ",
+     "startTime": 17.61,
+     "endTime": 17.79
+    },
+    {
+     "text": "my ",
+     "startTime": 17.79,
+     "endTime": 17.97
+    },
+    {
+     "text": "black ",
+     "startTime": 17.97,
+     "endTime": 18.42
+    },
+    {
+     "text": "hair ",
+     "startTime": 18.42,
+     "endTime": 18.69
+    },
+    {
+     "text": "grow ",
+     "startTime": 18.69,
+     "endTime": 19.17
+    },
+    {
+     "text": "and ",
+     "startTime": 19.17,
+     "endTime": 19.32
+    },
+    {
+     "text": "my ",
+     "startTime": 19.32,
+     "endTime": 19.5
+    },
+    {
+     "text": "*",
+     "startTime": 19.5,
+     "endTime": 19.57
+    },
+    {
+     "text": "*",
+     "startTime": 19.57,
+     "endTime": 19.64
+    },
+    {
+     "text": "*",
+     "startTime": 19.64,
+     "endTime": 19.71
+    },
+    {
+     "text": "* ",
+     "startTime": 19.71,
+     "endTime": 19.8
+    },
+    {
+     "text": "smoke",
+     "startTime": 19.8,
+     "endTime": 20.28
+    }
+   ]
+  },
+  {
+   "startTime": 20.61,
+   "endTime": 23.22,
+   "fullText": "And I swear too much on the regular",
+   "words": [
+    {
+     "text": "And ",
+     "startTime": 20.61,
+     "endTime": 20.88
+    },
+    {
+     "text": "I ",
+     "startTime": 20.88,
+     "endTime": 20.94
+    },
+    {
+     "text": "swear ",
+     "startTime": 20.94,
+     "endTime": 21.36
+    },
+    {
+     "text": "too ",
+     "startTime": 21.36,
+     "endTime": 21.75
+    },
+    {
+     "text": "much ",
+     "startTime": 21.75,
+     "endTime": 22.2
+    },
+    {
+     "text": "on ",
+     "startTime": 22.2,
+     "endTime": 22.35
+    },
+    {
+     "text": "the ",
+     "startTime": 22.35,
+     "endTime": 22.5
+    },
+    {
+     "text": "regular",
+     "startTime": 22.5,
+     "endTime": 23.22
+    }
+   ]
+  },
+  {
+   "startTime": 23.55,
+   "endTime": 26.22,
+   "fullText": "We gon' let them hits fly, we gon' let it go",
+   "words": [
+    {
+     "text": "We ",
+     "startTime": 23.55,
+     "endTime": 23.79
+    },
+    {
+     "text": "gon' ",
+     "startTime": 23.79,
+     "endTime": 23.97
+    },
+    {
+     "text": "let ",
+     "startTime": 23.97,
+     "endTime": 24.18
+    },
+    {
+     "text": "them ",
+     "startTime": 24.18,
+     "endTime": 24.36
+    },
+    {
+     "text": "hits ",
+     "startTime": 24.36,
+     "endTime": 24.69
+    },
+    {
+     "text": "fly",
+     "startTime": 24.69,
+     "endTime": 25.08
+    },
+    {
+     "text": ", ",
+     "startTime": 25.08,
+     "endTime": 25.08
+    },
+    {
+     "text": "we ",
+     "startTime": 25.08,
+     "endTime": 25.29
+    },
+    {
+     "text": "gon' ",
+     "startTime": 25.29,
+     "endTime": 25.47
+    },
+    {
+     "text": "let ",
+     "startTime": 25.47,
+     "endTime": 25.74
+    },
+    {
+     "text": "it ",
+     "startTime": 25.74,
+     "endTime": 25.86
+    },
+    {
+     "text": "go",
+     "startTime": 25.86,
+     "endTime": 26.22
+    }
+   ]
+  },
+  {
+   "startTime": 26.61,
+   "endTime": 29.28,
+   "fullText": "If it ain't XO then it gotta go",
+   "words": [
+    {
+     "text": "If ",
+     "startTime": 26.61,
+     "endTime": 26.88
+    },
+    {
+     "text": "it ",
+     "startTime": 26.88,
+     "endTime": 27.09
+    },
+    {
+     "text": "ain't ",
+     "startTime": 27.09,
+     "endTime": 27.66
+    },
+    {
+     "text": "XO ",
+     "startTime": 27.66,
+     "endTime": 28.11
+    },
+    {
+     "text": "then ",
+     "startTime": 28.11,
+     "endTime": 28.38
+    },
+    {
+     "text": "it ",
+     "startTime": 28.38,
+     "endTime": 28.47
+    },
+    {
+     "text": "gotta ",
+     "startTime": 28.47,
+     "endTime": 28.83
+    },
+    {
+     "text": "go",
+     "startTime": 28.83,
+     "endTime": 29.28
+    }
+   ]
+  },
+  {
+   "startTime": 29.58,
+   "endTime": 32.25,
+   "fullText": "I just won a new award for a kids show",
+   "words": [
+    {
+     "text": "I ",
+     "startTime": 29.58,
+     "endTime": 29.79
+    },
+    {
+     "text": "just ",
+     "startTime": 29.79,
+     "endTime": 30.06
+    },
+    {
+     "text": "won ",
+     "startTime": 30.06,
+     "endTime": 30.24
+    },
+    {
+     "text": "a ",
+     "startTime": 30.24,
+     "endTime": 30.33
+    },
+    {
+     "text": "new ",
+     "startTime": 30.33,
+     "endTime": 30.63
+    },
+    {
+     "text": "award ",
+     "startTime": 30.63,
+     "endTime": 31.11
+    },
+    {
+     "text": "for ",
+     "startTime": 31.11,
+     "endTime": 31.38
+    },
+    {
+     "text": "a ",
+     "startTime": 31.38,
+     "endTime": 31.44
+    },
+    {
+     "text": "kids ",
+     "startTime": 31.44,
+     "endTime": 31.86
+    },
+    {
+     "text": "show",
+     "startTime": 31.86,
+     "endTime": 32.25
+    }
+   ]
+  },
+  {
+   "startTime": 32.61,
+   "endTime": 35.22,
+   "fullText": "Talking 'bout a face numbing off a bag of blow",
+   "words": [
+    {
+     "text": "Talking ",
+     "startTime": 32.61,
+     "endTime": 33.03
+    },
+    {
+     "text": "'bout ",
+     "startTime": 33.03,
+     "endTime": 33.3
+    },
+    {
+     "text": "a ",
+     "startTime": 33.3,
+     "endTime": 33.36
+    },
+    {
+     "text": "face ",
+     "startTime": 33.36,
+     "endTime": 33.78
+    },
+    {
+     "text": "numbing ",
+     "startTime": 33.78,
+     "endTime": 34.17
+    },
+    {
+     "text": "off ",
+     "startTime": 34.17,
+     "endTime": 34.35
+    },
+    {
+     "text": "a ",
+     "startTime": 34.35,
+     "endTime": 34.44
+    },
+    {
+     "text": "bag ",
+     "startTime": 34.44,
+     "endTime": 34.77
+    },
+    {
+     "text": "of ",
+     "startTime": 34.77,
+     "endTime": 34.86
+    },
+    {
+     "text": "blow",
+     "startTime": 34.86,
+     "endTime": 35.22
+    }
+   ]
+  },
+  {
+   "startTime": 35.46,
+   "endTime": 39.12,
+   "fullText": "I'm like, goddamn, *****, I am not a Teen Choice",
+   "words": [
+    {
+     "text": "I'm ",
+     "startTime": 35.46,
+     "endTime": 35.64
+    },
+    {
+     "text": "like",
+     "startTime": 35.64,
+     "endTime": 36.15
+    },
+    {
+     "text": ", ",
+     "startTime": 36.15,
+     "endTime": 36.3
+    },
+    {
+     "text": "goddamn",
+     "startTime": 36.3,
+     "endTime": 37.11
+    },
+    {
+     "text": ", ",
+     "startTime": 37.11,
+     "endTime": 37.17
+    },
+    {
+     "text": "*",
+     "startTime": 37.17,
+     "endTime": 37.23
+    },
+    {
+     "text": "*",
+     "startTime": 37.23,
+     "endTime": 37.29
+    },
+    {
+     "text": "*",
+     "startTime": 37.29,
+     "endTime": 37.35
+    },
+    {
+     "text": "*",
+     "startTime": 37.35,
+     "endTime": 37.41
+    },
+    {
+     "text": "*",
+     "startTime": 37.41,
+     "endTime": 37.47
+    },
+    {
+     "text": ", ",
+     "startTime": 37.47,
+     "endTime": 37.56
+    },
+    {
+     "text": "I ",
+     "startTime": 37.56,
+     "endTime": 37.71
+    },
+    {
+     "text": "am ",
+     "startTime": 37.71,
+     "endTime": 37.83
+    },
+    {
+     "text": "not ",
+     "startTime": 37.83,
+     "endTime": 38.1
+    },
+    {
+     "text": "a ",
+     "startTime": 38.1,
+     "endTime": 38.16
+    },
+    {
+     "text": "Teen ",
+     "startTime": 38.16,
+     "endTime": 38.58
+    },
+    {
+     "text": "Choice",
+     "startTime": 38.58,
+     "endTime": 39.12
+    }
+   ]
+  },
+  {
+   "startTime": 39.3,
+   "endTime": 42.06,
+   "fullText": "Goddamn, *****, I am not a bleach boy",
+   "words": [
+    {
+     "text": "Goddamn",
+     "startTime": 39.3,
+     "endTime": 40.11
+    },
+    {
+     "text": ", ",
+     "startTime": 40.11,
+     "endTime": 40.17
+    },
+    {
+     "text": "*",
+     "startTime": 40.17,
+     "endTime": 40.23
+    },
+    {
+     "text": "*",
+     "startTime": 40.23,
+     "endTime": 40.29
+    },
+    {
+     "text": "*",
+     "startTime": 40.29,
+     "endTime": 40.35
+    },
+    {
+     "text": "*",
+     "startTime": 40.35,
+     "endTime": 40.41
+    },
+    {
+     "text": "*",
+     "startTime": 40.41,
+     "endTime": 40.47
+    },
+    {
+     "text": ", ",
+     "startTime": 40.47,
+     "endTime": 40.56
+    },
+    {
+     "text": "I ",
+     "startTime": 40.56,
+     "endTime": 40.71
+    },
+    {
+     "text": "am ",
+     "startTime": 40.71,
+     "endTime": 40.86
+    },
+    {
+     "text": "not ",
+     "startTime": 40.86,
+     "endTime": 41.1
+    },
+    {
+     "text": "a ",
+     "startTime": 41.1,
+     "endTime": 41.19
+    },
+    {
+     "text": "bleach ",
+     "startTime": 41.19,
+     "endTime": 41.61
+    },
+    {
+     "text": "boy",
+     "startTime": 41.61,
+     "endTime": 42.06
+    }
+   ]
+  },
+  {
+   "startTime": 42.3,
+   "endTime": 45.06,
+   "fullText": "Whip game, make a ***** understand though",
+   "words": [
+    {
+     "text": "Whip ",
+     "startTime": 42.3,
+     "endTime": 42.75
+    },
+    {
+     "text": "game",
+     "startTime": 42.75,
+     "endTime": 43.11
+    },
+    {
+     "text": ", ",
+     "startTime": 43.11,
+     "endTime": 43.11
+    },
+    {
+     "text": "make ",
+     "startTime": 43.11,
+     "endTime": 43.35
+    },
+    {
+     "text": "a ",
+     "startTime": 43.35,
+     "endTime": 43.44
+    },
+    {
+     "text": "*",
+     "startTime": 43.44,
+     "endTime": 43.5
+    },
+    {
+     "text": "*",
+     "startTime": 43.5,
+     "endTime": 43.56
+    },
+    {
+     "text": "*",
+     "startTime": 43.56,
+     "endTime": 43.62
+    },
+    {
+     "text": "*",
+     "startTime": 43.62,
+     "endTime": 43.68
+    },
+    {
+     "text": "* ",
+     "startTime": 43.68,
+     "endTime": 43.74
+    },
+    {
+     "text": "understand ",
+     "startTime": 43.74,
+     "endTime": 44.64
+    },
+    {
+     "text": "though",
+     "startTime": 44.64,
+     "endTime": 45.06
+    }
+   ]
+  },
+  {
+   "startTime": 45.3,
+   "endTime": 48.39,
+   "fullText": "Got that Hannibal, Silence of the Lambo",
+   "words": [
+    {
+     "text": "Got ",
+     "startTime": 45.3,
+     "endTime": 45.57
+    },
+    {
+     "text": "that ",
+     "startTime": 45.57,
+     "endTime": 45.75
+    },
+    {
+     "text": "Hannibal",
+     "startTime": 45.75,
+     "endTime": 46.38
+    },
+    {
+     "text": ", ",
+     "startTime": 46.38,
+     "endTime": 46.38
+    },
+    {
+     "text": "Silence ",
+     "startTime": 46.38,
+     "endTime": 46.92
+    },
+    {
+     "text": "of ",
+     "startTime": 46.92,
+     "endTime": 47.07
+    },
+    {
+     "text": "the ",
+     "startTime": 47.07,
+     "endTime": 47.19
+    },
+    {
+     "text": "Lambo",
+     "startTime": 47.19,
+     "endTime": 48.39
+    }
+   ]
+  },
+  {
+   "startTime": 48.39,
+   "endTime": 51.33,
+   "fullText": "Hit the gas so hard make it rotate",
+   "words": [
+    {
+     "text": "Hit ",
+     "startTime": 48.39,
+     "endTime": 48.57
+    },
+    {
+     "text": "the ",
+     "startTime": 48.57,
+     "endTime": 48.69
+    },
+    {
+     "text": "gas ",
+     "startTime": 48.69,
+     "endTime": 49.08
+    },
+    {
+     "text": "so ",
+     "startTime": 49.08,
+     "endTime": 49.47
+    },
+    {
+     "text": "hard ",
+     "startTime": 49.47,
+     "endTime": 49.89
+    },
+    {
+     "text": "make ",
+     "startTime": 49.89,
+     "endTime": 50.1
+    },
+    {
+     "text": "it ",
+     "startTime": 50.1,
+     "endTime": 50.25
+    },
+    {
+     "text": "rotate",
+     "startTime": 50.25,
+     "endTime": 51.33
+    }
+   ]
+  },
+  {
+   "startTime": 51.36,
+   "endTime": 54.33,
+   "fullText": "All my ****** blew up like a propane",
+   "words": [
+    {
+     "text": "All ",
+     "startTime": 51.36,
+     "endTime": 51.54
+    },
+    {
+     "text": "my ",
+     "startTime": 51.54,
+     "endTime": 51.72
+    },
+    {
+     "text": "*",
+     "startTime": 51.72,
+     "endTime": 51.78
+    },
+    {
+     "text": "*",
+     "startTime": 51.78,
+     "endTime": 51.84
+    },
+    {
+     "text": "*",
+     "startTime": 51.84,
+     "endTime": 51.9
+    },
+    {
+     "text": "*",
+     "startTime": 51.9,
+     "endTime": 51.96
+    },
+    {
+     "text": "*",
+     "startTime": 51.96,
+     "endTime": 52.02
+    },
+    {
+     "text": "* ",
+     "startTime": 52.02,
+     "endTime": 52.11
+    },
+    {
+     "text": "blew ",
+     "startTime": 52.11,
+     "endTime": 52.59
+    },
+    {
+     "text": "up ",
+     "startTime": 52.59,
+     "endTime": 52.89
+    },
+    {
+     "text": "like ",
+     "startTime": 52.89,
+     "endTime": 53.1
+    },
+    {
+     "text": "a ",
+     "startTime": 53.1,
+     "endTime": 53.19
+    },
+    {
+     "text": "propane",
+     "startTime": 53.19,
+     "endTime": 54.33
+    }
+   ]
+  },
+  {
+   "startTime": 54.39,
+   "endTime": 57.09,
+   "fullText": "All these R&B ****** be so lame",
+   "words": [
+    {
+     "text": "All ",
+     "startTime": 54.39,
+     "endTime": 54.63
+    },
+    {
+     "text": "these ",
+     "startTime": 54.63,
+     "endTime": 54.81
+    },
+    {
+     "text": "R",
+     "startTime": 54.81,
+     "endTime": 55.11
+    },
+    {
+     "text": "&",
+     "startTime": 55.11,
+     "endTime": 55.11
+    },
+    {
+     "text": "B ",
+     "startTime": 55.11,
+     "endTime": 55.53
+    },
+    {
+     "text": "*",
+     "startTime": 55.53,
+     "endTime": 55.58
+    },
+    {
+     "text": "*",
+     "startTime": 55.58,
+     "endTime": 55.63
+    },
+    {
+     "text": "*",
+     "startTime": 55.63,
+     "endTime": 55.68
+    },
+    {
+     "text": "*",
+     "startTime": 55.68,
+     "endTime": 55.73
+    },
+    {
+     "text": "*",
+     "startTime": 55.73,
+     "endTime": 55.78
+    },
+    {
+     "text": "* ",
+     "startTime": 55.78,
+     "endTime": 55.86
+    },
+    {
+     "text": "be ",
+     "startTime": 55.86,
+     "endTime": 56.1
+    },
+    {
+     "text": "so ",
+     "startTime": 56.1,
+     "endTime": 56.55
+    },
+    {
+     "text": "lame",
+     "startTime": 56.55,
+     "endTime": 57.09
+    }
+   ]
+  },
+  {
+   "startTime": 57.33,
+   "endTime": 60,
+   "fullText": "Got a sweet Asian chick, she go Lo Mein",
+   "words": [
+    {
+     "text": "Got ",
+     "startTime": 57.33,
+     "endTime": 57.6
+    },
+    {
+     "text": "a ",
+     "startTime": 57.6,
+     "endTime": 57.66
+    },
+    {
+     "text": "sweet ",
+     "startTime": 57.66,
+     "endTime": 58.14
+    },
+    {
+     "text": "Asian ",
+     "startTime": 58.14,
+     "endTime": 58.47
+    },
+    {
+     "text": "chick",
+     "startTime": 58.47,
+     "endTime": 58.83
+    },
+    {
+     "text": ", ",
+     "startTime": 58.83,
+     "endTime": 58.83
+    },
+    {
+     "text": "she ",
+     "startTime": 58.83,
+     "endTime": 59.07
+    },
+    {
+     "text": "go ",
+     "startTime": 59.07,
+     "endTime": 59.22
+    },
+    {
+     "text": "Lo ",
+     "startTime": 59.22,
+     "endTime": 59.49
+    },
+    {
+     "text": "Mein",
+     "startTime": 59.49,
+     "endTime": 60
+    }
+   ]
+  },
+  {
+   "startTime": 62.04,
+   "endTime": 69,
+   "fullText": "You know me, you know man, you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 62.04,
+     "endTime": 62.25
+    },
+    {
+     "text": "know ",
+     "startTime": 62.25,
+     "endTime": 62.55
+    },
+    {
+     "text": "me",
+     "startTime": 62.55,
+     "endTime": 64.08
+    },
+    {
+     "text": ", ",
+     "startTime": 64.08,
+     "endTime": 65.04
+    },
+    {
+     "text": "you ",
+     "startTime": 65.04,
+     "endTime": 65.22
+    },
+    {
+     "text": "know ",
+     "startTime": 65.22,
+     "endTime": 65.49
+    },
+    {
+     "text": "man",
+     "startTime": 65.49,
+     "endTime": 66.06
+    },
+    {
+     "text": ", ",
+     "startTime": 66.06,
+     "endTime": 68.04
+    },
+    {
+     "text": "you ",
+     "startTime": 68.04,
+     "endTime": 68.22
+    },
+    {
+     "text": "know ",
+     "startTime": 68.22,
+     "endTime": 68.49
+    },
+    {
+     "text": "me",
+     "startTime": 68.49,
+     "endTime": 69
+    }
+   ]
+  },
+  {
+   "startTime": 71.28,
+   "endTime": 73.95,
+   "fullText": "Every time you try to forget who I am",
+   "words": [
+    {
+     "text": "Every ",
+     "startTime": 71.28,
+     "endTime": 71.58
+    },
+    {
+     "text": "time ",
+     "startTime": 71.58,
+     "endTime": 71.85
+    },
+    {
+     "text": "you ",
+     "startTime": 71.85,
+     "endTime": 71.97
+    },
+    {
+     "text": "try ",
+     "startTime": 71.97,
+     "endTime": 72.42
+    },
+    {
+     "text": "to ",
+     "startTime": 72.42,
+     "endTime": 72.54
+    },
+    {
+     "text": "forget ",
+     "startTime": 72.54,
+     "endTime": 73.14
+    },
+    {
+     "text": "who ",
+     "startTime": 73.14,
+     "endTime": 73.35
+    },
+    {
+     "text": "I ",
+     "startTime": 73.35,
+     "endTime": 73.47
+    },
+    {
+     "text": "am",
+     "startTime": 73.47,
+     "endTime": 73.95
+    }
+   ]
+  },
+  {
+   "startTime": 74.25,
+   "endTime": 76.92,
+   "fullText": "I'll be right there to remind you again",
+   "words": [
+    {
+     "text": "I'll ",
+     "startTime": 74.25,
+     "endTime": 74.46
+    },
+    {
+     "text": "be ",
+     "startTime": 74.46,
+     "endTime": 74.61
+    },
+    {
+     "text": "right ",
+     "startTime": 74.61,
+     "endTime": 74.97
+    },
+    {
+     "text": "there ",
+     "startTime": 74.97,
+     "endTime": 75.36
+    },
+    {
+     "text": "to ",
+     "startTime": 75.36,
+     "endTime": 75.57
+    },
+    {
+     "text": "remind ",
+     "startTime": 75.57,
+     "endTime": 76.14
+    },
+    {
+     "text": "you ",
+     "startTime": 76.14,
+     "endTime": 76.38
+    },
+    {
+     "text": "again",
+     "startTime": 76.38,
+     "endTime": 76.92
+    }
+   ]
+  },
+  {
+   "startTime": 77.07,
+   "endTime": 82.14,
+   "fullText": "You know me , you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 77.07,
+     "endTime": 77.25
+    },
+    {
+     "text": "know ",
+     "startTime": 77.25,
+     "endTime": 77.52
+    },
+    {
+     "text": "me ",
+     "startTime": 77.52,
+     "endTime": 79.08
+    },
+    {
+     "text": ", ",
+     "startTime": 79.08,
+     "endTime": 80.01
+    },
+    {
+     "text": "you ",
+     "startTime": 80.01,
+     "endTime": 80.25
+    },
+    {
+     "text": "know ",
+     "startTime": 80.25,
+     "endTime": 80.52
+    },
+    {
+     "text": "me",
+     "startTime": 80.52,
+     "endTime": 82.14
+    }
+   ]
+  },
+  {
+   "startTime": 83.43,
+   "endTime": 87,
+   "fullText": "Said I'm just tryna swim in something wetter than the ocean",
+   "words": [
+    {
+     "text": "Said ",
+     "startTime": 83.43,
+     "endTime": 84.06
+    },
+    {
+     "text": "I'm ",
+     "startTime": 84.06,
+     "endTime": 84.21
+    },
+    {
+     "text": "just ",
+     "startTime": 84.21,
+     "endTime": 84.39
+    },
+    {
+     "text": "tryna ",
+     "startTime": 84.39,
+     "endTime": 84.69
+    },
+    {
+     "text": "swim ",
+     "startTime": 84.69,
+     "endTime": 84.96
+    },
+    {
+     "text": "in ",
+     "startTime": 84.96,
+     "endTime": 85.08
+    },
+    {
+     "text": "something ",
+     "startTime": 85.08,
+     "endTime": 85.5
+    },
+    {
+     "text": "wetter ",
+     "startTime": 85.5,
+     "endTime": 85.86
+    },
+    {
+     "text": "than ",
+     "startTime": 85.86,
+     "endTime": 86.07
+    },
+    {
+     "text": "the ",
+     "startTime": 86.07,
+     "endTime": 86.49
+    },
+    {
+     "text": "ocean",
+     "startTime": 86.49,
+     "endTime": 87
+    }
+   ]
+  },
+  {
+   "startTime": 87,
+   "endTime": 90.06,
+   "fullText": "Faded off a double cup, I'm mixing up the potion",
+   "words": [
+    {
+     "text": "Faded ",
+     "startTime": 87,
+     "endTime": 87.48
+    },
+    {
+     "text": "off ",
+     "startTime": 87.48,
+     "endTime": 87.66
+    },
+    {
+     "text": "a ",
+     "startTime": 87.66,
+     "endTime": 87.72
+    },
+    {
+     "text": "double ",
+     "startTime": 87.72,
+     "endTime": 88.11
+    },
+    {
+     "text": "cup",
+     "startTime": 88.11,
+     "endTime": 88.38
+    },
+    {
+     "text": ", ",
+     "startTime": 88.38,
+     "endTime": 88.38
+    },
+    {
+     "text": "I'm ",
+     "startTime": 88.38,
+     "endTime": 88.5
+    },
+    {
+     "text": "mixing ",
+     "startTime": 88.5,
+     "endTime": 88.92
+    },
+    {
+     "text": "up ",
+     "startTime": 88.92,
+     "endTime": 89.07
+    },
+    {
+     "text": "the ",
+     "startTime": 89.07,
+     "endTime": 89.19
+    },
+    {
+     "text": "potion",
+     "startTime": 89.19,
+     "endTime": 90.06
+    }
+   ]
+  },
+  {
+   "startTime": 90.06,
+   "endTime": 93.06,
+   "fullText": "All I wanna do is make that money and make **** ****",
+   "words": [
+    {
+     "text": "All ",
+     "startTime": 90.06,
+     "endTime": 90.24
+    },
+    {
+     "text": "I ",
+     "startTime": 90.24,
+     "endTime": 90.36
+    },
+    {
+     "text": "wanna ",
+     "startTime": 90.36,
+     "endTime": 90.72
+    },
+    {
+     "text": "do ",
+     "startTime": 90.72,
+     "endTime": 90.99
+    },
+    {
+     "text": "is ",
+     "startTime": 90.99,
+     "endTime": 91.11
+    },
+    {
+     "text": "make ",
+     "startTime": 91.11,
+     "endTime": 91.32
+    },
+    {
+     "text": "that ",
+     "startTime": 91.32,
+     "endTime": 91.5
+    },
+    {
+     "text": "money ",
+     "startTime": 91.5,
+     "endTime": 91.92
+    },
+    {
+     "text": "and ",
+     "startTime": 91.92,
+     "endTime": 92.04
+    },
+    {
+     "text": "make ",
+     "startTime": 92.04,
+     "endTime": 92.28
+    },
+    {
+     "text": "*",
+     "startTime": 92.28,
+     "endTime": 92.37
+    },
+    {
+     "text": "*",
+     "startTime": 92.37,
+     "endTime": 92.46
+    },
+    {
+     "text": "*",
+     "startTime": 92.46,
+     "endTime": 92.55
+    },
+    {
+     "text": "* ",
+     "startTime": 92.55,
+     "endTime": 92.64
+    },
+    {
+     "text": "*",
+     "startTime": 92.64,
+     "endTime": 92.73
+    },
+    {
+     "text": "*",
+     "startTime": 92.73,
+     "endTime": 92.82
+    },
+    {
+     "text": "*",
+     "startTime": 92.82,
+     "endTime": 92.91
+    },
+    {
+     "text": "*",
+     "startTime": 92.91,
+     "endTime": 93.06
+    }
+   ]
+  },
+  {
+   "startTime": 93.06,
+   "endTime": 96.06,
+   "fullText": "It just seem like ****** tryna sound like all my old ****",
+   "words": [
+    {
+     "text": "It ",
+     "startTime": 93.06,
+     "endTime": 93.18
+    },
+    {
+     "text": "just ",
+     "startTime": 93.18,
+     "endTime": 93.36
+    },
+    {
+     "text": "seem ",
+     "startTime": 93.36,
+     "endTime": 93.57
+    },
+    {
+     "text": "like ",
+     "startTime": 93.57,
+     "endTime": 93.75
+    },
+    {
+     "text": "*",
+     "startTime": 93.75,
+     "endTime": 93.81
+    },
+    {
+     "text": "*",
+     "startTime": 93.81,
+     "endTime": 93.87
+    },
+    {
+     "text": "*",
+     "startTime": 93.87,
+     "endTime": 93.93
+    },
+    {
+     "text": "*",
+     "startTime": 93.93,
+     "endTime": 93.99
+    },
+    {
+     "text": "*",
+     "startTime": 93.99,
+     "endTime": 94.05
+    },
+    {
+     "text": "* ",
+     "startTime": 94.05,
+     "endTime": 94.11
+    },
+    {
+     "text": "tryna ",
+     "startTime": 94.11,
+     "endTime": 94.44
+    },
+    {
+     "text": "sound ",
+     "startTime": 94.44,
+     "endTime": 94.68
+    },
+    {
+     "text": "like ",
+     "startTime": 94.68,
+     "endTime": 94.89
+    },
+    {
+     "text": "all ",
+     "startTime": 94.89,
+     "endTime": 95.04
+    },
+    {
+     "text": "my ",
+     "startTime": 95.04,
+     "endTime": 95.19
+    },
+    {
+     "text": "old ",
+     "startTime": 95.19,
+     "endTime": 95.58
+    },
+    {
+     "text": "*",
+     "startTime": 95.58,
+     "endTime": 95.7
+    },
+    {
+     "text": "*",
+     "startTime": 95.7,
+     "endTime": 95.82
+    },
+    {
+     "text": "*",
+     "startTime": 95.82,
+     "endTime": 95.94
+    },
+    {
+     "text": "*",
+     "startTime": 95.94,
+     "endTime": 96.06
+    }
+   ]
+  },
+  {
+   "startTime": 96.06,
+   "endTime": 99,
+   "fullText": "Everybody knows it, all these ****** know me",
+   "words": [
+    {
+     "text": "Everybody ",
+     "startTime": 96.06,
+     "endTime": 96.75
+    },
+    {
+     "text": "knows ",
+     "startTime": 96.75,
+     "endTime": 97.23
+    },
+    {
+     "text": "it",
+     "startTime": 97.23,
+     "endTime": 97.59
+    },
+    {
+     "text": ", ",
+     "startTime": 97.59,
+     "endTime": 97.59
+    },
+    {
+     "text": "all ",
+     "startTime": 97.59,
+     "endTime": 97.71
+    },
+    {
+     "text": "these ",
+     "startTime": 97.71,
+     "endTime": 97.92
+    },
+    {
+     "text": "*",
+     "startTime": 97.92,
+     "endTime": 97.98
+    },
+    {
+     "text": "*",
+     "startTime": 97.98,
+     "endTime": 98.04
+    },
+    {
+     "text": "*",
+     "startTime": 98.04,
+     "endTime": 98.1
+    },
+    {
+     "text": "*",
+     "startTime": 98.1,
+     "endTime": 98.16
+    },
+    {
+     "text": "*",
+     "startTime": 98.16,
+     "endTime": 98.22
+    },
+    {
+     "text": "* ",
+     "startTime": 98.22,
+     "endTime": 98.28
+    },
+    {
+     "text": "know ",
+     "startTime": 98.28,
+     "endTime": 98.58
+    },
+    {
+     "text": "me",
+     "startTime": 98.58,
+     "endTime": 99
+    }
+   ]
+  },
+  {
+   "startTime": 99,
+   "endTime": 102,
+   "fullText": "Platinum off a mixtape, sipping on that c*****e",
+   "words": [
+    {
+     "text": "Platinum ",
+     "startTime": 99,
+     "endTime": 99.42
+    },
+    {
+     "text": "off ",
+     "startTime": 99.42,
+     "endTime": 99.63
+    },
+    {
+     "text": "a ",
+     "startTime": 99.63,
+     "endTime": 99.72
+    },
+    {
+     "text": "mixtape",
+     "startTime": 99.72,
+     "endTime": 100.47
+    },
+    {
+     "text": ", ",
+     "startTime": 100.47,
+     "endTime": 100.47
+    },
+    {
+     "text": "sipping ",
+     "startTime": 100.47,
+     "endTime": 100.92
+    },
+    {
+     "text": "on ",
+     "startTime": 100.92,
+     "endTime": 101.07
+    },
+    {
+     "text": "that ",
+     "startTime": 101.07,
+     "endTime": 101.22
+    },
+    {
+     "text": "c*****e",
+     "startTime": 101.22,
+     "endTime": 102
+    }
+   ]
+  },
+  {
+   "startTime": 102,
+   "endTime": 105.06,
+   "fullText": "Pour it in my trophies, roll until my nose bleed",
+   "words": [
+    {
+     "text": "Pour ",
+     "startTime": 102,
+     "endTime": 102.3
+    },
+    {
+     "text": "it ",
+     "startTime": 102.3,
+     "endTime": 102.45
+    },
+    {
+     "text": "in ",
+     "startTime": 102.45,
+     "endTime": 102.57
+    },
+    {
+     "text": "my ",
+     "startTime": 102.57,
+     "endTime": 102.69
+    },
+    {
+     "text": "trophies",
+     "startTime": 102.69,
+     "endTime": 103.53
+    },
+    {
+     "text": ", ",
+     "startTime": 103.53,
+     "endTime": 103.53
+    },
+    {
+     "text": "roll ",
+     "startTime": 103.53,
+     "endTime": 103.77
+    },
+    {
+     "text": "until ",
+     "startTime": 103.77,
+     "endTime": 104.04
+    },
+    {
+     "text": "my ",
+     "startTime": 104.04,
+     "endTime": 104.22
+    },
+    {
+     "text": "nose ",
+     "startTime": 104.22,
+     "endTime": 104.67
+    },
+    {
+     "text": "bleed",
+     "startTime": 104.67,
+     "endTime": 105.06
+    }
+   ]
+  },
+  {
+   "startTime": 105.06,
+   "endTime": 107.73,
+   "fullText": "I'ma keep on singing while I'm burning up that OG",
+   "words": [
+    {
+     "text": "I'ma ",
+     "startTime": 105.06,
+     "endTime": 105.33
+    },
+    {
+     "text": "keep ",
+     "startTime": 105.33,
+     "endTime": 105.6
+    },
+    {
+     "text": "on ",
+     "startTime": 105.6,
+     "endTime": 105.72
+    },
+    {
+     "text": "singing ",
+     "startTime": 105.72,
+     "endTime": 106.11
+    },
+    {
+     "text": "while ",
+     "startTime": 106.11,
+     "endTime": 106.35
+    },
+    {
+     "text": "I'm ",
+     "startTime": 106.35,
+     "endTime": 106.5
+    },
+    {
+     "text": "burning ",
+     "startTime": 106.5,
+     "endTime": 106.92
+    },
+    {
+     "text": "up ",
+     "startTime": 106.92,
+     "endTime": 107.07
+    },
+    {
+     "text": "that ",
+     "startTime": 107.07,
+     "endTime": 107.34
+    },
+    {
+     "text": "OG",
+     "startTime": 107.34,
+     "endTime": 107.73
+    }
+   ]
+  },
+  {
+   "startTime": 108.06,
+   "endTime": 110.61,
+   "fullText": "All my ****** get it,they make money all alone",
+   "words": [
+    {
+     "text": "All ",
+     "startTime": 108.06,
+     "endTime": 108.18
+    },
+    {
+     "text": "my ",
+     "startTime": 108.18,
+     "endTime": 108.39
+    },
+    {
+     "text": "*",
+     "startTime": 108.39,
+     "endTime": 108.45
+    },
+    {
+     "text": "*",
+     "startTime": 108.45,
+     "endTime": 108.51
+    },
+    {
+     "text": "*",
+     "startTime": 108.51,
+     "endTime": 108.57
+    },
+    {
+     "text": "*",
+     "startTime": 108.57,
+     "endTime": 108.63
+    },
+    {
+     "text": "*",
+     "startTime": 108.63,
+     "endTime": 108.69
+    },
+    {
+     "text": "* ",
+     "startTime": 108.69,
+     "endTime": 108.75
+    },
+    {
+     "text": "get ",
+     "startTime": 108.75,
+     "endTime": 109.02
+    },
+    {
+     "text": "it",
+     "startTime": 109.02,
+     "endTime": 109.11
+    },
+    {
+     "text": ",",
+     "startTime": 109.11,
+     "endTime": 109.11
+    },
+    {
+     "text": "they ",
+     "startTime": 109.11,
+     "endTime": 109.26
+    },
+    {
+     "text": "make ",
+     "startTime": 109.26,
+     "endTime": 109.5
+    },
+    {
+     "text": "money ",
+     "startTime": 109.5,
+     "endTime": 109.92
+    },
+    {
+     "text": "all ",
+     "startTime": 109.92,
+     "endTime": 110.1
+    },
+    {
+     "text": "alone",
+     "startTime": 110.1,
+     "endTime": 110.61
+    }
+   ]
+  },
+  {
+   "startTime": 110.61,
+   "endTime": 113.64,
+   "fullText": "Rock a chain around they neck, making sure I'm getting home",
+   "words": [
+    {
+     "text": "Rock ",
+     "startTime": 110.61,
+     "endTime": 110.85
+    },
+    {
+     "text": "a ",
+     "startTime": 110.85,
+     "endTime": 110.94
+    },
+    {
+     "text": "chain ",
+     "startTime": 110.94,
+     "endTime": 111.27
+    },
+    {
+     "text": "around ",
+     "startTime": 111.27,
+     "endTime": 111.6
+    },
+    {
+     "text": "they ",
+     "startTime": 111.6,
+     "endTime": 111.75
+    },
+    {
+     "text": "neck",
+     "startTime": 111.75,
+     "endTime": 112.14
+    },
+    {
+     "text": ", ",
+     "startTime": 112.14,
+     "endTime": 112.14
+    },
+    {
+     "text": "making ",
+     "startTime": 112.14,
+     "endTime": 112.47
+    },
+    {
+     "text": "sure ",
+     "startTime": 112.47,
+     "endTime": 112.8
+    },
+    {
+     "text": "I'm ",
+     "startTime": 112.8,
+     "endTime": 112.89
+    },
+    {
+     "text": "getting ",
+     "startTime": 112.89,
+     "endTime": 113.28
+    },
+    {
+     "text": "home",
+     "startTime": 113.28,
+     "endTime": 113.64
+    }
+   ]
+  },
+  {
+   "startTime": 113.64,
+   "endTime": 116.7,
+   "fullText": "When I travel 'round the globe, make a couple mil' a show",
+   "words": [
+    {
+     "text": "When ",
+     "startTime": 113.64,
+     "endTime": 113.85
+    },
+    {
+     "text": "I ",
+     "startTime": 113.85,
+     "endTime": 113.94
+    },
+    {
+     "text": "travel ",
+     "startTime": 113.94,
+     "endTime": 114.36
+    },
+    {
+     "text": "'round ",
+     "startTime": 114.36,
+     "endTime": 114.6
+    },
+    {
+     "text": "the ",
+     "startTime": 114.6,
+     "endTime": 114.69
+    },
+    {
+     "text": "globe",
+     "startTime": 114.69,
+     "endTime": 115.14
+    },
+    {
+     "text": ", ",
+     "startTime": 115.14,
+     "endTime": 115.14
+    },
+    {
+     "text": "make ",
+     "startTime": 115.14,
+     "endTime": 115.38
+    },
+    {
+     "text": "a ",
+     "startTime": 115.38,
+     "endTime": 115.47
+    },
+    {
+     "text": "couple ",
+     "startTime": 115.47,
+     "endTime": 115.86
+    },
+    {
+     "text": "mil' ",
+     "startTime": 115.86,
+     "endTime": 116.1
+    },
+    {
+     "text": "a ",
+     "startTime": 116.1,
+     "endTime": 116.16
+    },
+    {
+     "text": "show",
+     "startTime": 116.16,
+     "endTime": 116.7
+    }
+   ]
+  },
+  {
+   "startTime": 116.7,
+   "endTime": 119.58,
+   "fullText": "And I come back to my city, I **** every girl I know",
+   "words": [
+    {
+     "text": "And ",
+     "startTime": 116.7,
+     "endTime": 116.88
+    },
+    {
+     "text": "I ",
+     "startTime": 116.88,
+     "endTime": 116.97
+    },
+    {
+     "text": "come ",
+     "startTime": 116.97,
+     "endTime": 117.18
+    },
+    {
+     "text": "back ",
+     "startTime": 117.18,
+     "endTime": 117.36
+    },
+    {
+     "text": "to ",
+     "startTime": 117.36,
+     "endTime": 117.51
+    },
+    {
+     "text": "my ",
+     "startTime": 117.51,
+     "endTime": 117.66
+    },
+    {
+     "text": "city",
+     "startTime": 117.66,
+     "endTime": 118.17
+    },
+    {
+     "text": ", ",
+     "startTime": 118.17,
+     "endTime": 118.17
+    },
+    {
+     "text": "I ",
+     "startTime": 118.17,
+     "endTime": 118.26
+    },
+    {
+     "text": "*",
+     "startTime": 118.26,
+     "endTime": 118.32
+    },
+    {
+     "text": "*",
+     "startTime": 118.32,
+     "endTime": 118.38
+    },
+    {
+     "text": "*",
+     "startTime": 118.38,
+     "endTime": 118.44
+    },
+    {
+     "text": "* ",
+     "startTime": 118.44,
+     "endTime": 118.53
+    },
+    {
+     "text": "every ",
+     "startTime": 118.53,
+     "endTime": 118.83
+    },
+    {
+     "text": "girl ",
+     "startTime": 118.83,
+     "endTime": 119.07
+    },
+    {
+     "text": "I ",
+     "startTime": 119.07,
+     "endTime": 119.19
+    },
+    {
+     "text": "know",
+     "startTime": 119.19,
+     "endTime": 119.58
+    }
+   ]
+  },
+  {
+   "startTime": 119.58,
+   "endTime": 122.61,
+   "fullText": "Used to walk around with a slouch, had a mattress on the floor",
+   "words": [
+    {
+     "text": "Used ",
+     "startTime": 119.58,
+     "endTime": 119.85
+    },
+    {
+     "text": "to ",
+     "startTime": 119.85,
+     "endTime": 119.94
+    },
+    {
+     "text": "walk ",
+     "startTime": 119.94,
+     "endTime": 120.21
+    },
+    {
+     "text": "around ",
+     "startTime": 120.21,
+     "endTime": 120.42
+    },
+    {
+     "text": "with ",
+     "startTime": 120.42,
+     "endTime": 120.6
+    },
+    {
+     "text": "a ",
+     "startTime": 120.6,
+     "endTime": 120.66
+    },
+    {
+     "text": "slouch",
+     "startTime": 120.66,
+     "endTime": 121.17
+    },
+    {
+     "text": ", ",
+     "startTime": 121.17,
+     "endTime": 121.17
+    },
+    {
+     "text": "had ",
+     "startTime": 121.17,
+     "endTime": 121.38
+    },
+    {
+     "text": "a ",
+     "startTime": 121.38,
+     "endTime": 121.44
+    },
+    {
+     "text": "mattress ",
+     "startTime": 121.44,
+     "endTime": 121.92
+    },
+    {
+     "text": "on ",
+     "startTime": 121.92,
+     "endTime": 122.07
+    },
+    {
+     "text": "the ",
+     "startTime": 122.07,
+     "endTime": 122.19
+    },
+    {
+     "text": "floor",
+     "startTime": 122.19,
+     "endTime": 122.61
+    }
+   ]
+  },
+  {
+   "startTime": 122.61,
+   "endTime": 123.81,
+   "fullText": "Now my **** straight",
+   "words": [
+    {
+     "text": "Now ",
+     "startTime": 122.61,
+     "endTime": 122.76
+    },
+    {
+     "text": "my ",
+     "startTime": 122.76,
+     "endTime": 122.94
+    },
+    {
+     "text": "*",
+     "startTime": 122.94,
+     "endTime": 123.02
+    },
+    {
+     "text": "*",
+     "startTime": 123.02,
+     "endTime": 123.1
+    },
+    {
+     "text": "*",
+     "startTime": 123.1,
+     "endTime": 123.18
+    },
+    {
+     "text": "* ",
+     "startTime": 123.18,
+     "endTime": 123.27
+    },
+    {
+     "text": "straight",
+     "startTime": 123.27,
+     "endTime": 123.81
+    }
+   ]
+  },
+  {
+   "startTime": 123.81,
+   "endTime": 126.12,
+   "fullText": "Eating all day, tryna lose weight",
+   "words": [
+    {
+     "text": "Eating ",
+     "startTime": 123.81,
+     "endTime": 124.17
+    },
+    {
+     "text": "all ",
+     "startTime": 124.17,
+     "endTime": 124.5
+    },
+    {
+     "text": "day",
+     "startTime": 124.5,
+     "endTime": 124.86
+    },
+    {
+     "text": ", ",
+     "startTime": 124.86,
+     "endTime": 124.86
+    },
+    {
+     "text": "tryna ",
+     "startTime": 124.86,
+     "endTime": 125.22
+    },
+    {
+     "text": "lose ",
+     "startTime": 125.22,
+     "endTime": 125.67
+    },
+    {
+     "text": "weight",
+     "startTime": 125.67,
+     "endTime": 126.12
+    }
+   ]
+  },
+  {
+   "startTime": 126.24,
+   "endTime": 128.04,
+   "fullText": "That good ***, we'll sweat it out",
+   "words": [
+    {
+     "text": "That ",
+     "startTime": 126.24,
+     "endTime": 126.48
+    },
+    {
+     "text": "good ",
+     "startTime": 126.48,
+     "endTime": 126.81
+    },
+    {
+     "text": "*",
+     "startTime": 126.81,
+     "endTime": 126.9
+    },
+    {
+     "text": "*",
+     "startTime": 126.9,
+     "endTime": 126.99
+    },
+    {
+     "text": "*",
+     "startTime": 126.99,
+     "endTime": 127.08
+    },
+    {
+     "text": ", ",
+     "startTime": 127.08,
+     "endTime": 127.2
+    },
+    {
+     "text": "we'll ",
+     "startTime": 127.2,
+     "endTime": 127.29
+    },
+    {
+     "text": "sweat ",
+     "startTime": 127.29,
+     "endTime": 127.62
+    },
+    {
+     "text": "it ",
+     "startTime": 127.62,
+     "endTime": 127.77
+    },
+    {
+     "text": "out",
+     "startTime": 127.77,
+     "endTime": 128.04
+    }
+   ]
+  },
+  {
+   "startTime": 128.07,
+   "endTime": 130.56,
+   "fullText": "Hotel bed springs, we'll wear it out",
+   "words": [
+    {
+     "text": "Hotel ",
+     "startTime": 128.07,
+     "endTime": 128.85
+    },
+    {
+     "text": "bed ",
+     "startTime": 128.85,
+     "endTime": 129.18
+    },
+    {
+     "text": "springs",
+     "startTime": 129.18,
+     "endTime": 129.66
+    },
+    {
+     "text": ", ",
+     "startTime": 129.66,
+     "endTime": 129.66
+    },
+    {
+     "text": "we'll ",
+     "startTime": 129.66,
+     "endTime": 129.75
+    },
+    {
+     "text": "wear ",
+     "startTime": 129.75,
+     "endTime": 130.05
+    },
+    {
+     "text": "it ",
+     "startTime": 130.05,
+     "endTime": 130.2
+    },
+    {
+     "text": "out",
+     "startTime": 130.2,
+     "endTime": 130.56
+    }
+   ]
+  },
+  {
+   "startTime": 130.56,
+   "endTime": 131.85,
+   "fullText": "I ain't gotta tell you 'cause",
+   "words": [
+    {
+     "text": "I ",
+     "startTime": 130.56,
+     "endTime": 130.65
+    },
+    {
+     "text": "ain't ",
+     "startTime": 130.65,
+     "endTime": 130.89
+    },
+    {
+     "text": "gotta ",
+     "startTime": 130.89,
+     "endTime": 131.16
+    },
+    {
+     "text": "tell ",
+     "startTime": 131.16,
+     "endTime": 131.4
+    },
+    {
+     "text": "you ",
+     "startTime": 131.4,
+     "endTime": 131.58
+    },
+    {
+     "text": "'cause",
+     "startTime": 131.58,
+     "endTime": 131.85
+    }
+   ]
+  },
+  {
+   "startTime": 131.85,
+   "endTime": 136.08,
+   "fullText": "You know me, you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 131.85,
+     "endTime": 131.97
+    },
+    {
+     "text": "know ",
+     "startTime": 131.97,
+     "endTime": 132.75
+    },
+    {
+     "text": "me",
+     "startTime": 132.75,
+     "endTime": 133.86
+    },
+    {
+     "text": ", ",
+     "startTime": 133.86,
+     "endTime": 134.04
+    },
+    {
+     "text": "you ",
+     "startTime": 134.04,
+     "endTime": 134.25
+    },
+    {
+     "text": "know ",
+     "startTime": 134.25,
+     "endTime": 134.55
+    },
+    {
+     "text": "me",
+     "startTime": 134.55,
+     "endTime": 136.08
+    }
+   ]
+  },
+  {
+   "startTime": 137.07,
+   "endTime": 141,
+   "fullText": "You know man, you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 137.07,
+     "endTime": 137.22
+    },
+    {
+     "text": "know ",
+     "startTime": 137.22,
+     "endTime": 137.49
+    },
+    {
+     "text": "man",
+     "startTime": 137.49,
+     "endTime": 138.06
+    },
+    {
+     "text": ", ",
+     "startTime": 138.06,
+     "endTime": 140.01
+    },
+    {
+     "text": "you ",
+     "startTime": 140.01,
+     "endTime": 140.22
+    },
+    {
+     "text": "know ",
+     "startTime": 140.22,
+     "endTime": 140.49
+    },
+    {
+     "text": "me",
+     "startTime": 140.49,
+     "endTime": 141
+    }
+   ]
+  },
+  {
+   "startTime": 143.28,
+   "endTime": 145.95,
+   "fullText": "Every time you try to forget who I am",
+   "words": [
+    {
+     "text": "Every ",
+     "startTime": 143.28,
+     "endTime": 143.58
+    },
+    {
+     "text": "time ",
+     "startTime": 143.58,
+     "endTime": 143.85
+    },
+    {
+     "text": "you ",
+     "startTime": 143.85,
+     "endTime": 143.94
+    },
+    {
+     "text": "try ",
+     "startTime": 143.94,
+     "endTime": 144.42
+    },
+    {
+     "text": "to ",
+     "startTime": 144.42,
+     "endTime": 144.54
+    },
+    {
+     "text": "forget ",
+     "startTime": 144.54,
+     "endTime": 145.14
+    },
+    {
+     "text": "who ",
+     "startTime": 145.14,
+     "endTime": 145.35
+    },
+    {
+     "text": "I ",
+     "startTime": 145.35,
+     "endTime": 145.47
+    },
+    {
+     "text": "am",
+     "startTime": 145.47,
+     "endTime": 145.95
+    }
+   ]
+  },
+  {
+   "startTime": 146.22,
+   "endTime": 149.04,
+   "fullText": "I'll be right there to remind you again",
+   "words": [
+    {
+     "text": "I'll ",
+     "startTime": 146.22,
+     "endTime": 146.46
+    },
+    {
+     "text": "be ",
+     "startTime": 146.46,
+     "endTime": 146.61
+    },
+    {
+     "text": "right ",
+     "startTime": 146.61,
+     "endTime": 146.97
+    },
+    {
+     "text": "there ",
+     "startTime": 146.97,
+     "endTime": 147.36
+    },
+    {
+     "text": "to ",
+     "startTime": 147.36,
+     "endTime": 147.63
+    },
+    {
+     "text": "remind ",
+     "startTime": 147.63,
+     "endTime": 148.14
+    },
+    {
+     "text": "you ",
+     "startTime": 148.14,
+     "endTime": 148.35
+    },
+    {
+     "text": "again",
+     "startTime": 148.35,
+     "endTime": 149.04
+    }
+   ]
+  },
+  {
+   "startTime": 149.07,
+   "endTime": 154.44,
+   "fullText": "You know me , you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 149.07,
+     "endTime": 149.25
+    },
+    {
+     "text": "know ",
+     "startTime": 149.25,
+     "endTime": 149.52
+    },
+    {
+     "text": "me ",
+     "startTime": 149.52,
+     "endTime": 151.05
+    },
+    {
+     "text": ", ",
+     "startTime": 151.05,
+     "endTime": 152.04
+    },
+    {
+     "text": "you ",
+     "startTime": 152.04,
+     "endTime": 152.25
+    },
+    {
+     "text": "know ",
+     "startTime": 152.25,
+     "endTime": 153.72
+    },
+    {
+     "text": "me",
+     "startTime": 153.72,
+     "endTime": 154.44
+    }
+   ]
+  },
+  {
+   "startTime": 155.22,
+   "endTime": 157.86,
+   "fullText": "Why don't you shake some, shake somethin'",
+   "words": [
+    {
+     "text": "Why ",
+     "startTime": 155.22,
+     "endTime": 155.64
+    },
+    {
+     "text": "don't ",
+     "startTime": 155.64,
+     "endTime": 155.85
+    },
+    {
+     "text": "you ",
+     "startTime": 155.85,
+     "endTime": 155.94
+    },
+    {
+     "text": "shake ",
+     "startTime": 155.94,
+     "endTime": 156.3
+    },
+    {
+     "text": "some",
+     "startTime": 156.3,
+     "endTime": 156.81
+    },
+    {
+     "text": ", ",
+     "startTime": 156.81,
+     "endTime": 156.96
+    },
+    {
+     "text": "shake ",
+     "startTime": 156.96,
+     "endTime": 157.44
+    },
+    {
+     "text": "somethin'",
+     "startTime": 157.44,
+     "endTime": 157.86
+    }
+   ]
+  },
+  {
+   "startTime": 157.86,
+   "endTime": 160.86,
+   "fullText": "For the Don? Don't you break nothin', break nothin'",
+   "words": [
+    {
+     "text": "For ",
+     "startTime": 157.86,
+     "endTime": 158.07
+    },
+    {
+     "text": "the ",
+     "startTime": 158.07,
+     "endTime": 158.19
+    },
+    {
+     "text": "Don",
+     "startTime": 158.19,
+     "endTime": 158.64
+    },
+    {
+     "text": "? ",
+     "startTime": 158.64,
+     "endTime": 158.64
+    },
+    {
+     "text": "Don't ",
+     "startTime": 158.64,
+     "endTime": 158.88
+    },
+    {
+     "text": "you ",
+     "startTime": 158.88,
+     "endTime": 158.97
+    },
+    {
+     "text": "break ",
+     "startTime": 158.97,
+     "endTime": 159.39
+    },
+    {
+     "text": "nothin'",
+     "startTime": 159.39,
+     "endTime": 159.84
+    },
+    {
+     "text": ", ",
+     "startTime": 159.84,
+     "endTime": 160.05
+    },
+    {
+     "text": "break ",
+     "startTime": 160.05,
+     "endTime": 160.5
+    },
+    {
+     "text": "nothin'",
+     "startTime": 160.5,
+     "endTime": 160.86
+    }
+   ]
+  },
+  {
+   "startTime": 160.86,
+   "endTime": 163.86,
+   "fullText": "Baby girl, won't you work some, work somethin'",
+   "words": [
+    {
+     "text": "Baby ",
+     "startTime": 160.86,
+     "endTime": 161.19
+    },
+    {
+     "text": "girl",
+     "startTime": 161.19,
+     "endTime": 161.67
+    },
+    {
+     "text": ", ",
+     "startTime": 161.67,
+     "endTime": 161.67
+    },
+    {
+     "text": "won't ",
+     "startTime": 161.67,
+     "endTime": 161.85
+    },
+    {
+     "text": "you ",
+     "startTime": 161.85,
+     "endTime": 162.03
+    },
+    {
+     "text": "work ",
+     "startTime": 162.03,
+     "endTime": 162.33
+    },
+    {
+     "text": "some",
+     "startTime": 162.33,
+     "endTime": 162.84
+    },
+    {
+     "text": ", ",
+     "startTime": 162.84,
+     "endTime": 163.05
+    },
+    {
+     "text": "work ",
+     "startTime": 163.05,
+     "endTime": 163.44
+    },
+    {
+     "text": "somethin'",
+     "startTime": 163.44,
+     "endTime": 163.86
+    }
+   ]
+  },
+  {
+   "startTime": 163.86,
+   "endTime": 166.86,
+   "fullText": "For the Don? Don't you hurt nothin', hurt nothin'",
+   "words": [
+    {
+     "text": "For ",
+     "startTime": 163.86,
+     "endTime": 164.1
+    },
+    {
+     "text": "the ",
+     "startTime": 164.1,
+     "endTime": 164.19
+    },
+    {
+     "text": "Don",
+     "startTime": 164.19,
+     "endTime": 164.64
+    },
+    {
+     "text": "? ",
+     "startTime": 164.64,
+     "endTime": 164.64
+    },
+    {
+     "text": "Don't ",
+     "startTime": 164.64,
+     "endTime": 164.85
+    },
+    {
+     "text": "you ",
+     "startTime": 164.85,
+     "endTime": 165
+    },
+    {
+     "text": "hurt ",
+     "startTime": 165,
+     "endTime": 165.39
+    },
+    {
+     "text": "nothin'",
+     "startTime": 165.39,
+     "endTime": 165.84
+    },
+    {
+     "text": ", ",
+     "startTime": 165.84,
+     "endTime": 165.87
+    },
+    {
+     "text": "hurt ",
+     "startTime": 165.87,
+     "endTime": 166.5
+    },
+    {
+     "text": "nothin'",
+     "startTime": 166.5,
+     "endTime": 166.86
+    }
+   ]
+  },
+  {
+   "startTime": 166.86,
+   "endTime": 169.86,
+   "fullText": "Big girl, won't you shake some, shake somethin'",
+   "words": [
+    {
+     "text": "Big ",
+     "startTime": 166.86,
+     "endTime": 167.22
+    },
+    {
+     "text": "girl",
+     "startTime": 167.22,
+     "endTime": 167.67
+    },
+    {
+     "text": ", ",
+     "startTime": 167.67,
+     "endTime": 167.67
+    },
+    {
+     "text": "won't ",
+     "startTime": 167.67,
+     "endTime": 167.85
+    },
+    {
+     "text": "you ",
+     "startTime": 167.85,
+     "endTime": 167.91
+    },
+    {
+     "text": "shake ",
+     "startTime": 167.91,
+     "endTime": 168.33
+    },
+    {
+     "text": "some",
+     "startTime": 168.33,
+     "endTime": 168.81
+    },
+    {
+     "text": ", ",
+     "startTime": 168.81,
+     "endTime": 168.99
+    },
+    {
+     "text": "shake ",
+     "startTime": 168.99,
+     "endTime": 169.44
+    },
+    {
+     "text": "somethin'",
+     "startTime": 169.44,
+     "endTime": 169.86
+    }
+   ]
+  },
+  {
+   "startTime": 169.86,
+   "endTime": 172.86,
+   "fullText": "For the Don? Don't you break nothin', break nothin'",
+   "words": [
+    {
+     "text": "For ",
+     "startTime": 169.86,
+     "endTime": 170.1
+    },
+    {
+     "text": "the ",
+     "startTime": 170.1,
+     "endTime": 170.19
+    },
+    {
+     "text": "Don",
+     "startTime": 170.19,
+     "endTime": 170.64
+    },
+    {
+     "text": "? ",
+     "startTime": 170.64,
+     "endTime": 170.64
+    },
+    {
+     "text": "Don't ",
+     "startTime": 170.64,
+     "endTime": 170.88
+    },
+    {
+     "text": "you ",
+     "startTime": 170.88,
+     "endTime": 170.97
+    },
+    {
+     "text": "break ",
+     "startTime": 170.97,
+     "endTime": 171.39
+    },
+    {
+     "text": "nothin'",
+     "startTime": 171.39,
+     "endTime": 172.05
+    },
+    {
+     "text": ", ",
+     "startTime": 172.05,
+     "endTime": 172.08
+    },
+    {
+     "text": "break ",
+     "startTime": 172.08,
+     "endTime": 172.5
+    },
+    {
+     "text": "nothin'",
+     "startTime": 172.5,
+     "endTime": 172.86
+    }
+   ]
+  },
+  {
+   "startTime": 172.86,
+   "endTime": 175.86,
+   "fullText": "Baby girl, won't you work some, work somethin'",
+   "words": [
+    {
+     "text": "Baby ",
+     "startTime": 172.86,
+     "endTime": 173.19
+    },
+    {
+     "text": "girl",
+     "startTime": 173.19,
+     "endTime": 173.67
+    },
+    {
+     "text": ", ",
+     "startTime": 173.67,
+     "endTime": 173.67
+    },
+    {
+     "text": "won't ",
+     "startTime": 173.67,
+     "endTime": 173.85
+    },
+    {
+     "text": "you ",
+     "startTime": 173.85,
+     "endTime": 174.03
+    },
+    {
+     "text": "work ",
+     "startTime": 174.03,
+     "endTime": 174.36
+    },
+    {
+     "text": "some",
+     "startTime": 174.36,
+     "endTime": 175.05
+    },
+    {
+     "text": ", ",
+     "startTime": 175.05,
+     "endTime": 175.08
+    },
+    {
+     "text": "work ",
+     "startTime": 175.08,
+     "endTime": 175.44
+    },
+    {
+     "text": "somethin'",
+     "startTime": 175.44,
+     "endTime": 175.86
+    }
+   ]
+  },
+  {
+   "startTime": 175.86,
+   "endTime": 179.49,
+   "fullText": "For the Don? don't you hurt nothin', hurt nothin'",
+   "words": [
+    {
+     "text": "For ",
+     "startTime": 175.86,
+     "endTime": 176.1
+    },
+    {
+     "text": "the ",
+     "startTime": 176.1,
+     "endTime": 176.19
+    },
+    {
+     "text": "Don",
+     "startTime": 176.19,
+     "endTime": 176.64
+    },
+    {
+     "text": "? ",
+     "startTime": 176.64,
+     "endTime": 176.64
+    },
+    {
+     "text": "don't ",
+     "startTime": 176.64,
+     "endTime": 176.88
+    },
+    {
+     "text": "you ",
+     "startTime": 176.88,
+     "endTime": 177
+    },
+    {
+     "text": "hurt ",
+     "startTime": 177,
+     "endTime": 177.39
+    },
+    {
+     "text": "nothin'",
+     "startTime": 177.39,
+     "endTime": 177.87
+    },
+    {
+     "text": ", ",
+     "startTime": 177.87,
+     "endTime": 177.9
+    },
+    {
+     "text": "hurt ",
+     "startTime": 177.9,
+     "endTime": 178.68
+    },
+    {
+     "text": "nothin'",
+     "startTime": 178.68,
+     "endTime": 179.49
+    }
+   ]
+  },
+  {
+   "startTime": 179.52,
+   "endTime": 184.89,
+   "fullText": "'Cause you know me, they know me",
+   "words": [
+    {
+     "text": "'Cause ",
+     "startTime": 179.52,
+     "endTime": 179.85
+    },
+    {
+     "text": "you ",
+     "startTime": 179.85,
+     "endTime": 179.94
+    },
+    {
+     "text": "know ",
+     "startTime": 179.94,
+     "endTime": 180.3
+    },
+    {
+     "text": "me",
+     "startTime": 180.3,
+     "endTime": 181.77
+    },
+    {
+     "text": ", ",
+     "startTime": 181.77,
+     "endTime": 182.55
+    },
+    {
+     "text": "they ",
+     "startTime": 182.55,
+     "endTime": 182.97
+    },
+    {
+     "text": "know ",
+     "startTime": 182.97,
+     "endTime": 183.78
+    },
+    {
+     "text": "me",
+     "startTime": 183.78,
+     "endTime": 184.89
+    }
+   ]
+  },
+  {
+   "startTime": 185.55,
+   "endTime": 191.94,
+   "fullText": "You ain't know me, now you know me",
+   "words": [
+    {
+     "text": "You ",
+     "startTime": 185.55,
+     "endTime": 185.85
+    },
+    {
+     "text": "ain't ",
+     "startTime": 185.85,
+     "endTime": 185.97
+    },
+    {
+     "text": "know ",
+     "startTime": 185.97,
+     "endTime": 186.36
+    },
+    {
+     "text": "me",
+     "startTime": 186.36,
+     "endTime": 187.89
+    },
+    {
+     "text": ", ",
+     "startTime": 187.89,
+     "endTime": 188.61
+    },
+    {
+     "text": "now ",
+     "startTime": 188.61,
+     "endTime": 188.85
+    },
+    {
+     "text": "you ",
+     "startTime": 188.85,
+     "endTime": 189
+    },
+    {
+     "text": "know ",
+     "startTime": 189,
+     "endTime": 189.75
+    },
+    {
+     "text": "me",
+     "startTime": 189.75,
+     "endTime": 191.94
+    }
+   ]
+  }
+ ]
+}

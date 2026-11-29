@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-036 / Oscar Mallen
+Fantasy
+
+科室：Fantasy
+编目范围：推荐补足
+相关人物：3:10
+访问范围：AUTHORIZED
+
+每日推荐：Fantasy · Oscar Mallen · 专辑《Fantasy》 · 时长 3:10。
+
+研究记录
+1. 歌手：Oscar Mallen
+2. 专辑：Fantasy
+3. 时长：3:10
+
+设定参考：http://localhost:3000/song/detail?ids=2033387271
+本文为基于公开设定的档案式改写，非游戏原文。

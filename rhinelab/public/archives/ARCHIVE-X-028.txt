@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-028 / Trispect / Kyrex
+Fever Pitch×热度顶峰
+
+科室：Fever Pitch×热度顶峰
+编目范围：每日推荐
+相关人物：2:08
+访问范围：AUTHORIZED
+
+每日推荐：Fever Pitch×热度顶峰 · Trispect / Kyrex · 专辑《Fever Pitch×热度顶峰》 · 时长 2:08。
+
+研究记录
+1. 歌手：Trispect / Kyrex
+2. 专辑：Fever Pitch×热度顶峰
+3. 时长：2:08
+
+设定参考：http://localhost:3000/song/detail?ids=3408624648
+本文为基于公开设定的档案式改写，非游戏原文。

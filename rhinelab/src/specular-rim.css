@@ -1,0 +1,263 @@
+/* ============================================================================
+ * 全域「精密钛金边框追光（Pointer Specular Rim）」
+ * 严格整数 1px border-box/padding-box 镂空倒角环 + 精确内圆角匹配，
+ * 确保全站所有面板的四条直边与四个圆角反光宽度 100% 均匀一致、零圆角膨胀/断层。
+ * ========================================================================== */
+
+:is(
+  #player-bar:not(.empty):not(.is-hidden),
+  .terminal-modal,
+  .hub-modal,
+  .pref-card,
+  .queue-panel,
+  .quick-panel,
+  .quick-zoom-rail,
+  .playlist-menu,
+  .quality-menu,
+  .lyrics-menu,
+  .like-target-pop,
+  .platform-pill-btn,
+  .imm-track-pill,
+  .imm-offset-group,
+  .imm-btn,
+  .imm-bg-seg,
+  .imm-font-menu,
+  .imm-float-bar,
+  .imm-float-unlock-pill
+) {
+  --rim-x: 50%;
+  --rim-y: 0%;
+  --rim-o: 0;
+  --rim-radius: 260px;
+  --rim-rgb: 168, 124, 74;
+  --rim-inset: 0px;
+  --rim-br: inherit;
+}
+
+[data-dark-surface="true"] :is(
+  #player-bar:not(.empty):not(.is-hidden),
+  .terminal-modal,
+  .hub-modal,
+  .pref-card,
+  .queue-panel,
+  .quick-panel,
+  .quick-zoom-rail,
+  .playlist-menu,
+  .quality-menu,
+  .lyrics-menu,
+  .like-target-pop,
+  .platform-pill-btn,
+  .imm-track-pill,
+  .imm-offset-group,
+  .imm-btn,
+  .imm-bg-seg,
+  .imm-font-menu,
+  .imm-float-bar,
+  .imm-float-unlock-pill
+) {
+  --rim-rgb: 204, 174, 126;
+}
+
+/* 无 overflow:hidden 的浮层直接叠在自身 1px 外边框上（inset: -1px，零双线、四角与四边绝对等宽） */
+#player-bar:not(.empty):not(.is-hidden) {
+  --rim-inset: -1px;
+  --rim-br: inherit;
+  --rim-radius: 240px;
+  --rim-rgb: var(--album-accent-rgb, 182, 134, 78);
+}
+
+#player-bar.compact:not(.empty):not(.is-hidden) {
+  --rim-radius: 188px;
+}
+
+[data-dark-surface="true"] #player-bar:not(.empty):not(.is-hidden) {
+  --rim-rgb: var(--album-accent-rgb, 206, 176, 128);
+}
+
+.queue-panel {
+  --rim-inset: -1px;
+  --rim-br: inherit;
+  --rim-radius: 220px;
+}
+
+.quick-panel {
+  --rim-inset: 0px;
+  --rim-br: 21px;
+  --rim-radius: 220px;
+}
+
+.quick-zoom-rail {
+  --rim-inset: 0px;
+  --rim-br: 18px;
+  --rim-radius: 150px;
+}
+
+.pref-card {
+  position: relative;
+  --rim-inset: 0px;
+  --rim-br: 15px;
+  --rim-radius: 200px;
+}
+
+.platform-pill-btn,
+.imm-track-pill,
+.imm-offset-group,
+.imm-btn,
+.imm-bg-seg,
+.imm-float-bar,
+.imm-float-unlock-pill {
+  position: relative;
+  --rim-inset: -1px;
+  --rim-br: inherit;
+  --rim-radius: 132px;
+  --rim-rgb: 214, 184, 136;
+}
+
+.imm-font-menu {
+  --rim-inset: 0px;
+  --rim-br: inherit;
+  --rim-radius: 200px;
+  --rim-rgb: 214, 184, 136;
+}
+
+/* overflow:hidden 的玻璃弹窗与弹出菜单：精确内圆角 = 外圆角 - 1px，完全贴合内边零角部错位 */
+.hub-modal {
+  --rim-inset: 0px;
+  --rim-br: 25px;
+  --rim-radius: 290px;
+  --rim-rgb: var(--hub-accent-rgb);
+}
+
+.terminal-modal {
+  --rim-inset: 0px;
+  --rim-br: 21px;
+  --rim-radius: 290px;
+}
+
+.terminal-modal.spotlight-modal,
+.terminal-modal.saved-modal {
+  --rim-br: 23px;
+}
+
+.terminal-modal.settings-modal {
+  --rim-br: 21px;
+}
+
+.terminal-modal.cmd-modal {
+  --rim-br: 19px;
+}
+
+.playlist-menu {
+  --rim-inset: 0px;
+  --rim-br: 17px;
+  --rim-radius: 220px;
+}
+
+.quality-menu,
+.lyrics-menu,
+.like-target-pop {
+  --rim-inset: 0px;
+  --rim-br: 15px;
+  --rim-radius: 220px;
+}
+
+/* 严格整数 1px border-box 镂空环：彻底消除 1.5px 分数像素在圆角与直边间的抗锯齿粗细差异
+ * 大型浮层容器（.terminal-modal / .hub-modal / .queue-panel / .quick-panel）使用独立的 0 子节点
+ * 叶子层 .specular-rim-layer 承载动态变量，彻底阻断每帧 --rim-x/--rim-y 向列表子树触发样式重算。 */
+:is(
+  #player-bar:not(.empty):not(.is-hidden),
+  .pref-card,
+  .quick-zoom-rail,
+  .playlist-menu,
+  .quality-menu,
+  .lyrics-menu,
+  .like-target-pop,
+  .platform-pill-btn,
+  .imm-track-pill,
+  .imm-offset-group,
+  .imm-btn,
+  .imm-bg-seg,
+  .imm-font-menu,
+  .imm-float-bar,
+  .imm-float-unlock-pill
+)::before,
+:is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  position: absolute;
+  inset: var(--rim-inset, 0px);
+  border-radius: var(--rim-br, inherit);
+  border: 1px solid transparent;
+  padding: 0;
+  pointer-events: none;
+  z-index: 12;
+  contain: layout style paint;
+  opacity: var(--rim-o, 0);
+  background: radial-gradient(
+      var(--rim-radius, 260px) circle at var(--rim-x, 50%) var(--rim-y, 0%),
+      rgba(var(--rim-rgb), 0.8) 0%,
+      rgba(255, 255, 255, 0.94) 32%,
+      rgba(var(--rim-rgb), 0.2) 54%,
+      transparent 74%
+    )
+    border-box;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0) border-box;
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0) border-box;
+  mask-composite: exclude;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-dark-surface="true"] :is(
+  #player-bar:not(.empty):not(.is-hidden),
+  .pref-card,
+  .quick-zoom-rail,
+  .playlist-menu,
+  .quality-menu,
+  .lyrics-menu,
+  .like-target-pop,
+  .platform-pill-btn,
+  .imm-track-pill,
+  .imm-offset-group,
+  .imm-btn,
+  .imm-bg-seg,
+  .imm-font-menu,
+  .imm-float-bar,
+  .imm-float-unlock-pill
+)::before,
+[data-dark-surface="true"] :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+  background: radial-gradient(
+      var(--rim-radius, 260px) circle at var(--rim-x, 50%) var(--rim-y, 0%),
+      rgba(var(--rim-rgb), 0.84) 0%,
+      rgba(222, 240, 255, 0.52) 34%,
+      rgba(var(--rim-rgb), 0.16) 56%,
+      transparent 74%
+    )
+    border-box;
+}
+
+/* 触屏及减弱动态偏好下零显示、零开销 */
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  :is(
+    #player-bar,
+    .pref-card,
+    .playlist-menu,
+    .quality-menu,
+    .platform-pill-btn,
+    .imm-track-pill,
+    .imm-offset-group,
+    .imm-btn,
+    .imm-bg-seg,
+    .imm-font-menu,
+    .imm-float-bar,
+    .imm-float-unlock-pill
+  )::before,
+  :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+    display: none !important;
+  }
+}

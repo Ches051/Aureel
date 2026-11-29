@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>音质探针 · 临时</title>
+    <style>
+      body { margin: 0; padding: 28px; background: #f4efe4; color: #171713;
+        font: 13px/1.6 ui-monospace, Consolas, "Cascadia Mono", monospace; }
+      h1 { font: 700 18px/1.3 ui-sans-serif, "Microsoft YaHei", sans-serif; margin: 0 0 6px; }
+      p { margin: 0 0 14px; color: #5c5546; }
+      button { font: inherit; padding: 7px 14px; margin: 0 0 14px; cursor: pointer;
+        background: #eee5d3; border: 1px solid #171713; border-radius: 4px; }
+      pre { background: #fffdf8; border: 1px solid #d8cfbd; padding: 14px; border-radius: 6px;
+        white-space: pre-wrap; word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <h1>音质探针（临时页面）</h1>
+    <p>把下面这段文字整段发回去即可。它只读本机接口与你浏览器里的登录态，不会改动任何东西。</p>
+    <button id="copy">复制结果</button>
+    <pre id="out">读取中…</pre>
+    <script>
+      (async () => {
+        const out = document.getElementById('out')
+        try {
+          const cookie = localStorage.getItem('cookie') || ''
+          const q = cookie ? '&cookie=' + encodeURIComponent(cookie) : ''
+          const status = await (await fetch('/ne/login/status?' + (cookie ? 'cookie=' + encodeURIComponent(cookie) : ''))).json()
+          // /login/status 的结果包在 data 里
+          const profile = (status.data && status.data.profile) || status.profile || {}
+          let daily = []
+          try { daily = JSON.parse(localStorage.getItem('dailySongs') || '[]') } catch {}
+          const first = daily[0] || {}
+          const id = first.id || 509781655
+          const detail = await (await fetch(`/ne/song/detail?ids=${id}${q}`)).json()
+          const priv = (detail.privileges || [])[0] || {}
+          const levels = ['standard', 'higher', 'exhigh', 'lossless', 'hires', 'jymaster']
+          const rows = {}
+          for (const lv of levels) {
+            const r = await (await fetch(`/ne/song/url/v1?id=${id}&level=${lv}${q}`)).json()
+            const d = (r.data || [])[0] || {}
+            rows[lv] = { br: d.br, size: d.size, level: d.level, trial: !!d.freeTrialInfo }
+          }
+          const result = {
+            nickname: profile.nickname,
+            vipType: profile.vipType ?? null,
+            song: { id, name: ((detail.songs || [])[0] || {}).name },
+            privilege: {
+              fee: priv.fee,
+              maxbr: priv.maxbr,
+              playMaxbr: priv.playMaxbr,
+              downloadMaxbr: priv.downloadMaxbr,
+              pl: priv.pl,
+              st: priv.st,
+            },
+            levels: rows,
+          }
+          out.textContent = JSON.stringify(result, null, 2)
+          document.getElementById('copy').onclick = () => {
+            void navigator.clipboard.writeText(out.textContent)
+          }
+        } catch (error) {
+          out.textContent = 'ERR ' + error
+        }
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN" data-dark="true">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aureel · 托盘菜单</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f4f5f7;
+      --border: rgba(17, 18, 20, 0.10);
+      --highlight: rgba(255, 255, 255, 0.90);
+      --ink: #111214;
+      --muted: #656a74;
+      --hover: rgba(17, 18, 20, 0.055);
+      --play-bg: #111214;
+      --play-fg: #ffffff;
+      --play-hover: #272930;
+      --track: #d1d5db;
+      --track-on: #111214;
+      --knob: #ffffff;
+      --knob-on: #ffffff;
+      --danger: #c63636;
+      --danger-bg: rgba(198, 54, 54, 0.08);
+      --sep: rgba(17, 18, 20, 0.075);
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+    html[data-dark="true"] {
+      --bg: #17181c;
+      --surface: #212228;
+      --border: rgba(255, 255, 255, 0.10);
+      --highlight: rgba(255, 255, 255, 0.06);
+      --ink: #f4f5f7;
+      --muted: #8f949f;
+      --hover: rgba(255, 255, 255, 0.07);
+      --play-bg: #f4f5f7;
+      --play-fg: #111214;
+      --play-hover: #ffffff;
+      --track: #3a3d47;
+      --track-on: #f4f5f7;
+      --knob: #e6e8ee;
+      --knob-on: #111214;
+      --danger: #eb6b6b;
+      --danger-bg: rgba(235, 107, 107, 0.13);
+      --sep: rgba(255, 255, 255, 0.08);
+      --shadow: 0 20px 48px rgba(0, 0, 0, 0.64), 0 2px 10px rgba(0, 0, 0, 0.36);
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "MiSans", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    .tm-shell {
+      position: fixed;
+      inset: 10px;
+      border-radius: 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow), inset 0 1px 0 var(--highlight);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 10px 10px;
+      gap: 6px;
+      animation: tmPop 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes tmPop {
+      from { opacity: 0; transform: translateY(5px) scale(0.975); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .tm-now {
+      padding: 4px 6px 10px;
+      border-bottom: 1px solid var(--sep);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tm-track-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .tm-kicker {
+      font-family: Consolas, "JetBrains Mono", monospace;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      color: var(--muted);
+    }
+    .tm-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tm-artist {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tm-transport {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr 1fr;
+      gap: 6px;
+    }
+    .tm-tbtn {
+      height: 30px;
+      border: 1px solid var(--sep);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 110ms ease;
+    }
+    .tm-tbtn:hover {
+      background: var(--hover);
+      border-color: var(--border);
+    }
+    .tm-tbtn.is-play {
+      background: var(--play-bg);
+      color: var(--play-fg);
+      border-color: transparent;
+    }
+    .tm-tbtn.is-play:hover {
+      background: var(--play-hover);
+      color: var(--play-fg);
+    }
+    .tm-tbtn:active { transform: scale(0.95); }
+
+    .tm-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 2px 0;
+    }
+    .tm-item {
+      width: 100%;
+      border: 0;
+      border-radius: 9px;
+      padding: 8px 10px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 130ms ease, color 130ms ease;
+    }
+    .tm-item:hover { background: var(--hover); }
+    .tm-item-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .tm-ico {
+      width: 15px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .tm-item:hover .tm-ico { color: var(--ink); }
+    .tm-item.is-accent {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .tm-item.is-accent .tm-ico { color: var(--ink); }
+    .tm-item[hidden] { display: none; }
+
+    .tm-sw {
+      position: relative;
+      flex: none;
+      width: 32px;
+      height: 18px;
+      border-radius: 999px;
+      background: var(--track);
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tm-sw i {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--knob);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+    }
+    .tm-item[aria-checked="true"] .tm-sw { background: var(--track-on); }
+    .tm-item[aria-checked="true"] .tm-sw i {
+      transform: translateX(14px);
+      background: var(--knob-on);
+    }
+
+    .tm-foot {
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px solid var(--sep);
+    }
+    .tm-item.is-danger { color: var(--muted); }
+    .tm-item.is-danger:hover {
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+    .tm-item.is-danger:hover .tm-ico { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="tm-shell" role="menu" aria-label="Aureel 托盘菜单">
+    <div class="tm-now">
+      <div class="tm-track-info">
+        <span class="tm-kicker">AUREEL · AUDIO TERMINAL</span>
+        <span class="tm-title" id="tm-title">未在播放</span>
+        <span class="tm-artist" id="tm-artist">AUREEL DESKTOP</span>
+      </div>
+      <div class="tm-transport">
+        <button type="button" class="tm-tbtn" data-cmd="prev" title="上一首">⏮</button>
+        <button type="button" class="tm-tbtn is-play" id="tm-play" data-cmd="toggle-play" title="播放 / 暂停">▶</button>
+        <button type="button" class="tm-tbtn" data-cmd="next" title="下一首">⏭</button>
+      </div>
+    </div>
+
+    <div class="tm-list">
+      <button type="button" class="tm-item is-accent" id="tm-exit-stage" data-cmd="exit-desktop-stage" hidden>
+        <span class="tm-item-left"><span class="tm-ico">✦</span><span>退出歌词透明悬浮</span></span>
+      </button>
+      <button type="button" class="tm-item" data-cmd="show">
+        <span class="tm-item-left"><span class="tm-ico">◰</span><span>显示主窗口</span></span>
+      </button>
+      <button type="button" class="tm-item" id="tm-lyrics" data-cmd="toggle-lyrics" aria-checked="false">
+        <span class="tm-item-left"><span class="tm-ico">✦</span><span>桌面歌词</span></span>
+        <span class="tm-sw" aria-hidden="true"><i></i></span>
+      </button>
+      <button type="button" class="tm-item is-accent" id="tm-unlock" data-cmd="unlock-lyrics" hidden>
+        <span class="tm-item-left"><span class="tm-ico">🔓</span><span>解锁桌面歌词穿透</span></span>
+      </button>
+      <button type="button" class="tm-item" id="tm-min-tray" data-cmd="toggle-minimize-tray" aria-checked="true">
+        <span class="tm-item-left"><span class="tm-ico">◌</span><span>关窗退入托盘</span></span>
+        <span class="tm-sw" aria-hidden="true"><i></i></span>
+      </button>
+    </div>
+
+    <div class="tm-foot">
+      <button type="button" class="tm-item is-danger" data-cmd="quit">
+        <span class="tm-item-left"><span class="tm-ico">⏻</span><span>退出 Aureel</span></span>
+      </button>
+    </div>
+  </div>
+  <script>
+    const api = window.__WALNUT_TRAY_MENU__;
+    const titleEl = document.getElementById("tm-title");
+    const artistEl = document.getElementById("tm-artist");
+    const playEl = document.getElementById("tm-play");
+    const lyricsEl = document.getElementById("tm-lyrics");
+    const unlockEl = document.getElementById("tm-unlock");
+    const exitStageEl = document.getElementById("tm-exit-stage");
+    const minTrayEl = document.getElementById("tm-min-tray");
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cmd]");
+      if (!btn) return;
+      api?.command(btn.dataset.cmd);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") api?.hide();
+    });
+
+    api?.onState((s) => {
+      if (!s) return;
+      document.documentElement.dataset.dark = s.dark === false ? "false" : "true";
+      titleEl.textContent = s.title || "Aureel";
+      artistEl.textContent = s.artist || "AUREEL DESKTOP";
+      playEl.textContent = s.playing ? "❚❚" : "▶";
+      lyricsEl.setAttribute("aria-checked", String(Boolean(s.desktopLyricsOpen)));
+      unlockEl.hidden = !(s.desktopLyricsOpen && s.lyricsLocked);
+      exitStageEl.hidden = !Boolean(s.desktopStageActive);
+      minTrayEl.setAttribute("aria-checked", String(Boolean(s.minimizeToTray)));
+    });
+  </script>
+</body>
+</html>

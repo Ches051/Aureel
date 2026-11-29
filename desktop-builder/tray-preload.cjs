@@ -1,0 +1,14 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("__WALNUT_TRAY_MENU__", {
+  command: (cmd) => ipcRenderer.send("tray-menu:cmd", String(cmd || "")),
+  hide: () => ipcRenderer.send("tray-menu:hide"),
+  onState: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = (_event, state) => cb(state);
+    ipcRenderer.on("tray-menu:state", listener);
+    return () => ipcRenderer.removeListener("tray-menu:state", listener);
+  },
+});

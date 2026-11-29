@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-015 / Pianoboy高至豪
+The truth that you leave
+
+科室：The truth that you leave
+编目范围：每日推荐
+相关人物：3:43
+访问范围：AUTHORIZED
+
+每日推荐：The truth that you leave · Pianoboy高至豪 · 专辑《The truth that you leave》 · 时长 3:43。
+
+研究记录
+1. 歌手：Pianoboy高至豪
+2. 专辑：The truth that you leave
+3. 时长：3:43
+
+设定参考：http://localhost:3000/song/detail?ids=139774
+本文为基于公开设定的档案式改写，非游戏原文。

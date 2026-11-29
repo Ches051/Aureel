@@ -1,0 +1,40 @@
+# Allowlist root: ignore all local workspace backups, archives, build outputs, and private tools
+/*
+
+# Explicitly track only the clean open-source Aureel project files
+!/.gitignore
+!/LICENSE
+!/README.md
+!/docs/
+/docs/*
+!/docs/aureel/
+!/rhinelab/
+!/desktop-builder/
+
+# Exclude dependencies, build artifacts, caches, logs, backups, and binaries inside tracked folders
+**/node_modules/
+**/dist/
+**/.cache/
+**/.DS_Store
+**/Thumbs.db
+**/*.bak
+**/*.bak*
+**/*.tmp
+**/*.tmp.*
+**/*.log
+**/*.blend1
+**/.env
+**/.env.*
+**/*.zip
+**/*.exe
+
+# Exclude historical rollback snapshots, internal agent notes, and copyrighted test audio inside rhinelab/
+/rhinelab/src.before-*/
+/rhinelab/src.lyric-attempt-*/
+/rhinelab/public/audio/reminder.mp3
+/rhinelab/AGENTS.md
+/rhinelab/HANDOFF.md
+/rhinelab/TASK-COVER.md
+/rhinelab/vite.err.log
+/rhinelab/vite.out.log
+/rhinelab/鍚姩缁堢.cmd

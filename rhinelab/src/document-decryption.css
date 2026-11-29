@@ -1,0 +1,29 @@
+.document-redacted {
+  position: relative;
+}
+
+.document-redaction-window {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.document-redaction-ink {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: #20221d;
+  will-change: transform;
+}
+
+.reduce-motion .document-redaction-window {
+  display: none;
+}
+
+/* 暗色主题下原来的深色遮盖块和背景几乎同色，看不出"黑块揭开"的过程 */
+[data-dark-surface="true"] .document-redaction-ink {
+  background: #3b4340;
+}

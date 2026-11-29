@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>登神长阶 · Ascension Steps — 实时预览实验室</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --hud-bg: rgba(12, 15, 24, 0.72);
+      --hud-border: rgba(235, 208, 158, 0.22);
+      --hud-ink: #f7efe0;
+      --hud-gold: #ebd09e;
+      --hud-dim: rgba(247, 239, 224, 0.54);
+    }
+    html[data-light="true"] {
+      --hud-bg: rgba(248, 242, 232, 0.80);
+      --hud-border: rgba(154, 114, 58, 0.24);
+      --hud-ink: #221a13;
+      --hud-gold: #8c6024;
+      --hud-dim: rgba(34, 26, 19, 0.56);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06080f;
+      color: var(--hud-ink);
+      font-family: "Noto Serif SC", "PingFang SC", "Microsoft YaHei", system-ui, serif;
+      user-select: none;
+    }
+    html[data-light="true"] body { background: #f2eadc; }
+    #stage-host {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .top-pill {
+      position: fixed;
+      top: 16px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .brand-tag, .ctrl-cluster {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      font-size: 12px;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.24);
+    }
+    .brand-tag strong {
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--hud-gold);
+    }
+    .brand-tag span {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 10.5px;
+      letter-spacing: 0.16em;
+      color: var(--hud-dim);
+    }
+    .pill-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--hud-dim);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font: 500 11.5px/1.2 inherit;
+      cursor: pointer;
+      transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+    }
+    .pill-btn:hover {
+      color: var(--hud-ink);
+      background: rgba(235, 208, 158, 0.10);
+    }
+    .pill-btn[aria-pressed="true"] {
+      color: var(--hud-gold);
+      background: rgba(235, 208, 158, 0.16);
+      border-color: var(--hud-border);
+    }
+    .bottom-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      width: min(980px, calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 18px 13px;
+      border-radius: 20px;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.34);
+      z-index: 20;
+    }
+    .dock-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .dock-row.forms {
+      justify-content: space-between;
+    }
+    .form-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .sliders {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 11px;
+      color: var(--hud-dim);
+    }
+    .sliders label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sliders input[type="range"] {
+      width: 72px;
+      accent-color: var(--hud-gold);
+      cursor: pointer;
+    }
+    #play-btn {
+      appearance: none;
+      border: 1px solid var(--hud-border);
+      background: rgba(235, 208, 158, 0.16);
+      color: var(--hud-gold);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font: 600 12px/1.2 inherit;
+      cursor: pointer;
+      min-width: 82px;
+    }
+    #play-btn:hover { background: rgba(235, 208, 158, 0.24); }
+    #seek {
+      flex: 1;
+      min-width: 180px;
+      accent-color: var(--hud-gold);
+      cursor: pointer;
+    }
+    #clock, #telemetry {
+      font: 11.5px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      color: var(--hud-dim);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    #telemetry { color: var(--hud-gold); opacity: 0.85; }
+    body.is-capture .top-pill,
+    body.is-capture .bottom-dock {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-host"></div>
+
+  <div class="top-pill">
+    <div class="brand-tag">
+      <strong>登神长阶</strong>
+      <span>ASCENSION STEPS · V1 LAB</span>
+    </div>
+    <div class="ctrl-cluster">
+      <button type="button" class="pill-btn" data-track="reminder" aria-pressed="true">Reminder · 原曲真词</button>
+      <button type="button" class="pill-btn" data-track="cjk" aria-pressed="false">神谕中文 · 竖碑与笔画示范</button>
+      <span style="opacity:0.25">|</span>
+      <button type="button" class="pill-btn" id="theme-toggle" aria-pressed="false">切换白昼圣堂</button>
+      <button type="button" class="pill-btn" id="morph-now-btn" title="立即触发 3.2s 原词与中文笔画星河重组">✦ 试看粒子重组</button>
+    </div>
+  </div>
+
+  <div class="bottom-dock">
+    <div class="dock-row forms">
+      <div class="form-pills" id="form-pills">
+        <button type="button" class="pill-btn" data-form="auto" aria-pressed="true">大乐章流变</button>
+        <button type="button" class="pill-btn" data-form="sanctum" aria-pressed="false">圣殿斜阶</button>
+        <button type="button" class="pill-btn" data-form="colonnade" aria-pressed="false">天穹正阶</button>
+        <button type="button" class="pill-btn" data-form="cloister" aria-pressed="false">折返圣阶</button>
+        <button type="button" class="pill-btn" data-form="relics" aria-pressed="false">云海浮阶</button>
+        <button type="button" class="pill-btn" data-form="helix" aria-pressed="false">星塔盘阶</button>
+      </div>
+      <div class="sliders">
+        <label>圣光 <input type="range" id="s-light" min="0.2" max="1.4" step="0.05" value="0.88" /></label>
+        <label>巨字 <input type="range" id="s-bg" min="0" max="1.5" step="0.05" value="1.05" /></label>
+        <label>朦胧 <input type="range" id="s-veil" min="0.15" max="0.90" step="0.05" value="0.55" /></label>
+      </div>
+    </div>
+    <div class="dock-row">
+      <button type="button" id="play-btn">▶ 播放</button>
+      <input type="range" id="seek" min="0" max="1000" value="0" />
+      <span id="clock">00:00.0 / 03:39.0</span>
+      <span id="telemetry">天穹直阶 · 准备就绪</span>
+    </div>
+  </div>
+
+  <audio id="au" src="/audio/reminder.mp3" preload="auto" crossorigin="anonymous"></audio>
+  <script type="module" src="/src/ascension-preview.ts"></script>
+</body>
+</html>

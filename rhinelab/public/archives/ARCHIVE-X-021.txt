@@ -1,0 +1,18 @@
+﻿WALNUT ARCHIVE · INTERNAL DATABASE
+FILE X-021 / Badynow
+泪雨落
+
+科室：泪雨落
+编目范围：每日推荐
+相关人物：2:33
+访问范围：AUTHORIZED
+
+每日推荐：泪雨落 · Badynow · 专辑《泪雨落》 · 时长 2:33。
+
+研究记录
+1. 歌手：Badynow
+2. 专辑：泪雨落
+3. 时长：2:33
+
+设定参考：http://localhost:3000/song/detail?ids=3427245782
+本文为基于公开设定的档案式改写，非游戏原文。
