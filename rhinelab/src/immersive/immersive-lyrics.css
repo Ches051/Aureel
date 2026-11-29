@@ -2963,13 +2963,20 @@ body.immersive-dark-canvas #player-bar #pb-immersive[aria-pressed="true"] {
 
 .imm-color-presets {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.32fr) repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 
 .imm-color-preset-btn {
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 4px 5px;
   font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .imm-color-slot-list {

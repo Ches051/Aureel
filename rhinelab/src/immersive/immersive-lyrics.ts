@@ -733,7 +733,7 @@ export function createImmersiveLyricsController(
     (p) =>
       p.id === "cover"
         ? `<button type="button" class="imm-chip-pill imm-color-preset-btn is-cover-preset" data-color-preset="cover" aria-pressed="false">` +
-            `<span data-color-cover-dot style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px;background:conic-gradient(from 135deg,#2a3b5c,#7c4d66,#d6a874,#3e6f7a,#2a3b5c);"></span>${p.name}` +
+            `<span data-color-cover-dot style="display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:conic-gradient(from 135deg,#2a3b5c,#7c4d66,#d6a874,#3e6f7a,#2a3b5c);"></span><span>${p.name}</span>` +
           `</button>`
         : `<button type="button" class="imm-chip-pill imm-color-preset-btn" data-color-preset="${p.id}" aria-pressed="false">${p.name}</button>`,
   ).join("");
