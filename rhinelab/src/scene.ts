@@ -3459,6 +3459,7 @@ function applyArrayCovers(list: Array<{ url: string | null; title: string; artis
   arrayCoverQueue.length = 0;
 
   let instantPainted = 0;
+  let anyPainted = 0;
   const total = ATLAS_COLS * ATLAS_ROWS;
   const pendingIndices: number[] = [];
 
@@ -3492,6 +3493,7 @@ function applyArrayCovers(list: Array<{ url: string | null; title: string; artis
       previous.image = hit;
     }
     paintArrayTile(i);
+    anyPainted += 1;
     if (hit) {
       instantPainted += 1;
     } else if (next.url) {
@@ -3504,8 +3506,8 @@ function applyArrayCovers(list: Array<{ url: string | null; title: string; artis
     for (const idx of pendingIndices) arrayCoverQueue.push(idx);
   }
 
-  if (instantPainted > 0) {
-    // 命中预解码缓存的磁带贴纸直接同步上传 GPU，切换瞬间 0ms 呈现！
+  if (instantPainted > 0 || anyPainted > 0) {
+    // 命中预解码缓存或移除/清空尾部槽位直接同步上传 GPU，切换与删除瞬间 0ms 刷新！
     if (atlasFlushTimer !== undefined) {
       window.clearTimeout(atlasFlushTimer);
       atlasFlushTimer = undefined;

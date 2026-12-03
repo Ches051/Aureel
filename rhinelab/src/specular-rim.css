@@ -11,8 +11,12 @@
   .pref-card,
   .queue-panel,
   .quick-panel,
+  .eg-focus-modal,
+  .eg-composer-pill,
+  .eg-lb-bar,
   .quick-zoom-rail,
   .playlist-menu,
+  .track-ctx-menu,
   .quality-menu,
   .lyrics-menu,
   .like-target-pop,
@@ -41,8 +45,12 @@
   .pref-card,
   .queue-panel,
   .quick-panel,
+  .eg-focus-modal,
+  .eg-composer-pill,
+  .eg-lb-bar,
   .quick-zoom-rail,
   .playlist-menu,
+  .track-ctx-menu,
   .quality-menu,
   .lyrics-menu,
   .like-target-pop,
@@ -84,6 +92,34 @@
   --rim-inset: 0px;
   --rim-br: 21px;
   --rim-radius: 220px;
+}
+
+.eg-focus-modal {
+  --rim-inset: -1px;
+  --rim-br: 24px;
+  --rim-radius: 260px;
+}
+
+.eg-composer-pill {
+  --rim-inset: -1px;
+  --rim-br: 22px;
+  --rim-radius: 200px;
+}
+
+.eg-composer-pill.is-expanded {
+  --rim-br: 18px;
+}
+
+.eg-lb-bar {
+  --rim-inset: -1px;
+  --rim-br: 999px;
+  --rim-radius: 180px;
+}
+
+.track-ctx-menu {
+  --rim-inset: 0px;
+  --rim-br: 13px;
+  --rim-radius: 180px;
 }
 
 .quick-zoom-rail {
@@ -167,8 +203,11 @@
 :is(
   #player-bar:not(.empty):not(.is-hidden),
   .pref-card,
+  .eg-composer-pill,
+  .eg-lb-bar,
   .quick-zoom-rail,
   .playlist-menu,
+  .track-ctx-menu,
   .quality-menu,
   .lyrics-menu,
   .like-target-pop,
@@ -181,7 +220,7 @@
   .imm-float-bar,
   .imm-float-unlock-pill
 )::before,
-:is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+:is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel, .eg-focus-modal) > .specular-rim-layer {
   content: "";
   display: block;
   box-sizing: border-box;
@@ -216,8 +255,11 @@
 [data-dark-surface="true"] :is(
   #player-bar:not(.empty):not(.is-hidden),
   .pref-card,
+  .eg-composer-pill,
+  .eg-lb-bar,
   .quick-zoom-rail,
   .playlist-menu,
+  .track-ctx-menu,
   .quality-menu,
   .lyrics-menu,
   .like-target-pop,
@@ -230,7 +272,7 @@
   .imm-float-bar,
   .imm-float-unlock-pill
 )::before,
-[data-dark-surface="true"] :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+[data-dark-surface="true"] :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel, .eg-focus-modal) > .specular-rim-layer {
   background: radial-gradient(
       var(--rim-radius, 260px) circle at var(--rim-x, 50%) var(--rim-y, 0%),
       rgba(var(--rim-rgb), 0.84) 0%,
@@ -246,6 +288,8 @@
   :is(
     #player-bar,
     .pref-card,
+    .eg-composer-pill,
+    .eg-lb-bar,
     .playlist-menu,
     .quality-menu,
     .platform-pill-btn,
@@ -257,7 +301,7 @@
     .imm-float-bar,
     .imm-float-unlock-pill
   )::before,
-  :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel) > .specular-rim-layer {
+  :is(.terminal-modal, .hub-modal, .queue-panel, .quick-panel, .eg-focus-modal) > .specular-rim-layer {
     display: none !important;
   }
 }

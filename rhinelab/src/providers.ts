@@ -309,6 +309,8 @@ export interface KugouPlaylistItem {
   count: number;
   cover?: string;
   source?: number;
+  owned?: boolean;
+  isLikedList?: boolean;
 }
 
 /** 将酷狗 32 位 hex hash 映射为稳定的负整数 ID，绝不与网易云正整数 songId 冲突 */
@@ -515,7 +517,7 @@ function kugouCookieParam(dfid = ""): string {
   return joined;
 }
 
-async function kgApi<T = any>(
+export async function kgApi<T = any>(
   path: string,
   params: Record<string, string | number> = {},
   needDfid = false,
@@ -938,13 +940,20 @@ export async function kugouFetchUserPlaylists(): Promise<KugouPlaylistItem[]> {
         p.pic || p.img || p.imgurl || p.union_cover || p.cover || p.list_create_pic,
       );
       if (directCover && cacheKey) saveCachedPlaylistCover("kugou", cacheKey, directCover);
+      const name = String(p.name || p.listname || "酷狗歌单");
+      const srcNum = typeof p.source === "number" ? p.source : Number(p.source || 0) || undefined;
+      const isLikedList = listid === "2" || /^(我喜欢|我喜欢的音乐|默认收藏)$/.test(name.trim());
+      // 酷狗 source: 1=自建 / 2=收藏他人（前面已过滤 source===2），且有 listid 才可编辑
+      const owned = Boolean(listid) && srcNum !== 2;
       return {
         listid,
         globalCollectionId,
-        name: String(p.name || p.listname || "酷狗歌单"),
+        name,
         count: Number(p.count || 0),
         cover: directCover || (cacheKey ? getCachedPlaylistCover("kugou", cacheKey) : undefined),
-        source: typeof p.source === "number" ? p.source : Number(p.source || 0) || undefined,
+        source: srcNum,
+        owned,
+        isLikedList,
       };
     });
 }
@@ -1392,6 +1401,8 @@ export function prewarmKugouLikedMeta(): void {
   });
 }
 
+const kugouPlaylistRowIds = new Map<string, Map<string, string>>();
+
 /** 酷狗云歌单曲目拉取（全量自动分页，上限 3000 首）：私密云歌单优先走 /playlist/track/all/new，公开歌单回退 /playlist/track/all */
 export async function kugouFetchCloudPlaylistTracks(
   listid?: string,
@@ -1443,6 +1454,13 @@ export async function kugouFetchCloudPlaylistTracks(
       const added = pushRows(rows);
       if (rows.length < PAGE_SIZE || added === 0) break;
     }
+  }
+  if (listid && all.length) {
+    const rowMap = new Map<string, string>();
+    for (const t of all) {
+      if (t.fileid) rowMap.set(t.hash.toUpperCase(), t.fileid);
+    }
+    kugouPlaylistRowIds.set(String(listid), rowMap);
   }
   if (recordLikedRows && all.length) {
     kugouLikedRowIds.clear();
@@ -2209,10 +2227,13 @@ export interface QqTrackItem {
 
 export interface QqPlaylistItem {
   id: string;
+  dirid?: number;
   name: string;
   count: number;
   cover?: string;
   subtitle?: string;
+  owned?: boolean;
+  isLikedList?: boolean;
 }
 
 export function qqMidToId(songmid: string): number {
@@ -2245,7 +2266,7 @@ function qqUinFromAuth(): string {
   return m ? m[1] : "";
 }
 
-async function qqApi<T = any>(
+export async function qqApi<T = any>(
   path: string,
   params: Record<string, string | number> = {},
 ): Promise<T | null> {
@@ -2451,16 +2472,27 @@ export async function qqFetchUserPlaylists(): Promise<QqPlaylistItem[]> {
       qqApi<{ result?: number; data?: { list?: any[] } }>("/user/songlist", { id: uin }),
       qqApi<{ result?: number; data?: { list?: any[] } }>("/user/collect/songlist", { id: uin }),
     ]);
-    const merged = [...(created?.data?.list ?? []), ...(collected?.data?.list ?? [])];
+    const createdList = (created?.data?.list ?? []).map((p) => ({ ...p, __owned: true }));
+    const collectedList = (collected?.data?.list ?? []).map((p) => ({ ...p, __owned: false }));
+    const merged = [...createdList, ...collectedList];
     const mapped = merged
       .filter((p) => p && (p.tid || p.dissid || p.id))
-      .map((p) => ({
-        id: String(p.tid || p.dissid || p.id),
-        name: String(p.diss_name || p.dissname || p.title || "QQ 歌单"),
-        count: Number(p.song_cnt || p.songnum || p.song_count || 0),
-        cover: p.diss_cover || p.logo || p.picurl || undefined,
-        subtitle: p.nickname ? `by ${p.nickname}` : "QQ 音乐",
-      }));
+      .map((p) => {
+        const dirid = Number(p.dirid ?? p.dirId ?? 0) || undefined;
+        const name = String(p.diss_name || p.dissname || p.title || "QQ 歌单");
+        const isLikedList = dirid === 201 || /^我喜欢/.test(name.trim());
+        const owned = Boolean(p.__owned && dirid);
+        return {
+          id: String(p.tid || p.dissid || p.id),
+          dirid,
+          name,
+          count: Number(p.song_cnt || p.songnum || p.song_count || 0),
+          cover: p.diss_cover || p.logo || p.picurl || undefined,
+          subtitle: p.nickname ? `by ${p.nickname}` : owned ? "自建 · QQ 音乐" : "收藏 · QQ 音乐",
+          owned,
+          isLikedList,
+        };
+      });
     if (mapped.length) return mapped;
   }
   // 游客或无个人歌单时，返回 QQ 精选推荐歌单
@@ -3075,6 +3107,7 @@ export interface SpotifyPlaylistItem {
   count: number;
   cover?: string;
   subtitle?: string;
+  owned?: boolean;
 }
 
 export interface SpotifyUserStatus {
@@ -3184,12 +3217,19 @@ function mapRawSpotifyPlaylist(raw: any): SpotifyPlaylistItem | null {
   const cover = spBestPic(raw.images?.items?.[0]?.sources);
   const desc = spPlainHtml(raw.description);
   const owner = String(raw.ownerV2?.data?.name || "").trim();
+  const ownerUsername = String(raw.ownerV2?.data?.username || raw.ownerV2?.data?.id || "").trim().toLowerCase();
+  const curSpUid = String(loadMultiAuth().accounts.spotify.uid || "").trim().toLowerCase();
+  const owned = Boolean(
+    raw.currentUserCapabilities?.canAdministratePermissions === true ||
+      (curSpUid && ownerUsername && curSpUid === ownerUsername),
+  );
   return {
     id,
     name,
     count: Number(raw.content?.totalCount || 0),
     cover,
     subtitle: desc || (owner && owner !== "Spotify" ? `by ${owner}` : "Spotify"),
+    owned,
   };
 }
 
@@ -3645,6 +3685,156 @@ export async function syncPlatformLike(
   if (platform === "kugou") return kugouLikeSong(trackId, liked, fallbackMeta);
   if (platform === "qq") return qqLikeSong(trackId, liked, fallbackMeta);
   return spotifyLikeSong(trackId, liked, fallbackMeta);
+}
+
+/** 酷狗自建歌单移出曲目（真实云端同步，失败绝不假成功） */
+export async function kugouRemoveFromPlaylist(
+  listid: string,
+  globalCollectionId: string | undefined,
+  trackId: number,
+  fallbackMeta?: { name?: string; artist?: string },
+  allowRefreshRetry = true,
+): Promise<{ ok: boolean; error?: string; authRequired?: boolean }> {
+  const acc = loadMultiAuth().accounts.kugou;
+  if (!acc.connected) return { ok: false, authRequired: true, error: "请先登录酷狗音乐账号" };
+  if (!listid) return { ok: false, error: "缺少酷狗歌单 listid，无法移出" };
+
+  let item = getKugouTrackById(trackId);
+  if (!item?.hash && fallbackMeta?.name) {
+    const kw = `${fallbackMeta.name} ${fallbackMeta.artist || ""}`.trim();
+    const hits = await kugouSearchSongs(kw, 5).catch(() => []);
+    const hit = hits.find((h) => h.id === trackId) ?? hits[0];
+    if (hit?.hash) {
+      item = { ...hit, id: trackId };
+      registerKugouTrack(item);
+    }
+  }
+  if (!item?.hash) return { ok: false, error: "缺少酷狗歌曲哈希，无法定位歌单行号" };
+  const hashUpper = item.hash.toUpperCase();
+
+  let fileid = kugouPlaylistRowIds.get(String(listid))?.get(hashUpper);
+  if (!fileid) {
+    const fresh = await kugouFetchCloudPlaylistTracks(listid, globalCollectionId, false);
+    const hit = fresh.find((t) => t.hash.toUpperCase() === hashUpper);
+    fileid = hit?.fileid;
+    if (!hit) return { ok: true };
+  }
+  if (!fileid) return { ok: false, error: "未定位到该曲在酷狗歌单中的行号，移出失败" };
+
+  const res = await kgApi<{ status?: number; error_code?: number; errcode?: number; error?: string }>(
+    "/playlist/tracks/del",
+    { listid, fileids: fileid },
+    true,
+  );
+  const code = Number(res?.error_code ?? res?.errcode ?? (res?.status === 1 ? 0 : -1));
+  const ok = Boolean(res && (res.status === 1 || code === 0));
+  if (!ok) {
+    if (allowRefreshRetry && (code === 20010 || code === 20001 || code === 301)) {
+      const r = await refreshKugouSession();
+      if (r === "ok") return kugouRemoveFromPlaylist(listid, globalCollectionId, trackId, fallbackMeta, false);
+      if (r === "expired") return { ok: false, authRequired: true, error: "酷狗登录态已失效，请重新登录" };
+    }
+    return {
+      ok: false,
+      error: res ? `酷狗歌单移出失败(${code}${res.error ? `: ${res.error}` : ""})` : "酷狗接口无响应或网络超时",
+    };
+  }
+  kugouPlaylistRowIds.get(String(listid))?.delete(hashUpper);
+  return { ok: true };
+}
+
+/** QQ 音乐自建歌单移出曲目（走真实 QIMEI + Android musicu 双通道） */
+export async function qqRemoveFromPlaylist(
+  dirid: number,
+  trackId: number,
+  fallbackMeta?: { name?: string; artist?: string },
+  allowRefreshRetry = true,
+): Promise<{ ok: boolean; error?: string; authRequired?: boolean }> {
+  const acc = loadMultiAuth().accounts.qq;
+  if (!acc.connected && !qqUinFromAuth()) return { ok: false, authRequired: true, error: "请先登录 QQ 音乐账号" };
+  if (!Number.isFinite(dirid) || dirid <= 0) return { ok: false, error: "该 QQ 歌单缺少 dirid，不支持云端编辑" };
+
+  let item = getQqTrackById(trackId);
+  if (!item?.songmid && fallbackMeta?.name) {
+    const kw = `${fallbackMeta.name} ${fallbackMeta.artist || ""}`.trim();
+    const hits = await qqSearchSongs(kw, 5).catch(() => []);
+    const hit = hits.find((h) => h.id === trackId) ?? hits[0];
+    if (hit?.songmid) {
+      item = { ...hit, id: trackId };
+      registerQqTrack(item);
+    }
+  }
+  if (!item?.songmid) return { ok: false, error: "缺少 QQ 音乐歌曲标识，无法移出歌单" };
+
+  const res = await qqApi<{ result?: number; errMsg?: string }>("/songlist/remove", {
+    ...(item.songid ? { id: String(item.songid) } : {}),
+    mid: item.songmid,
+    dirid,
+    _: Date.now(),
+  });
+  if (res?.result === 100) return { ok: true };
+  if (res?.result === 301) {
+    if (allowRefreshRetry) {
+      const refreshed = await refreshQqSession();
+      if (refreshed === "ok") return qqRemoveFromPlaylist(dirid, trackId, fallbackMeta, false);
+      if (refreshed === "expired") return { ok: false, authRequired: true, error: "QQ 音乐登录已失效，请重新登录" };
+    }
+    return { ok: false, authRequired: true, error: res.errMsg || "QQ 音乐登录已失效，请重新登录" };
+  }
+  return { ok: false, error: res?.errMsg || "QQ 音乐云端移出歌单失败" };
+}
+
+/** Spotify 自建歌单移出曲目（走本机 GraphQL removeFromPlaylist） */
+export async function spotifyRemoveFromPlaylist(
+  playlistId: string,
+  trackId: number,
+  fallbackMeta?: { name?: string; artist?: string },
+): Promise<{ ok: boolean; error?: string; authRequired?: boolean }> {
+  const acc = loadMultiAuth().accounts.spotify;
+  if (!acc.connected) return { ok: false, authRequired: true, error: "请先登录 Spotify 账号" };
+  if (!playlistId) return { ok: false, error: "缺少 Spotify 歌单 ID" };
+
+  let item = getSpotifyTrackById(trackId);
+  if (!item?.trackId && fallbackMeta?.name) {
+    const kw = `${fallbackMeta.name} ${fallbackMeta.artist || ""}`.trim();
+    const hits = await spotifySearchSongs(kw, 5).catch(() => []);
+    const hit = hits.find((h) => h.id === trackId) ?? hits[0];
+    if (hit?.trackId) {
+      item = { ...hit, id: trackId };
+      registerSpotifyTrack(item);
+    }
+  }
+  if (!item?.trackId) return { ok: false, error: "缺少 Spotify 曲目 URI，无法移出歌单" };
+
+  const res = await spOp<boolean>("playlist_edit", {
+    id: playlistId,
+    action: "remove",
+    tracks: [item.trackId],
+  });
+  if (res.ok) return { ok: true };
+  if (res.error?.code === "auth-required") {
+    markPlatformSessionExpired("spotify", true);
+    return { ok: false, authRequired: true, error: "Spotify 登录已过期，请重新授权" };
+  }
+  return { ok: false, error: res.error?.message || "Spotify 云端歌单移出失败（可能非本人可编辑歌单）" };
+}
+
+/** 统一非网易云自建歌单移出入口 */
+export async function syncPlatformPlaylistRemove(opts: {
+  platform: Exclude<MusicPlatform, "netease">;
+  playlistId: string;
+  listid?: string;
+  dirid?: number;
+  trackId: number;
+  fallbackMeta?: { name?: string; artist?: string };
+}): Promise<{ ok: boolean; error?: string; authRequired?: boolean }> {
+  if (opts.platform === "kugou") {
+    return kugouRemoveFromPlaylist(opts.listid || "", opts.playlistId, opts.trackId, opts.fallbackMeta);
+  }
+  if (opts.platform === "qq") {
+    return qqRemoveFromPlaylist(opts.dirid ?? 0, opts.trackId, opts.fallbackMeta);
+  }
+  return spotifyRemoveFromPlaylist(opts.playlistId, opts.trackId, opts.fallbackMeta);
 }
 
 /* ============================================================================

@@ -17,8 +17,15 @@ import { attachAnalyser, cancelBeatMapPrime, getBeatState, getSmoothAudioTime, g
 import { isTideOverlayActive, prewarmTideOverlay, stepTideOverlay, triggerTideOverlay } from "./tide-overlay";
 import { createAccountHub } from "./account-hub";
 import { createDiscoverGallery } from "./discover-gallery";
-import { createDiscoverHub, type DiscoverHubController } from "./discover-hub";
+import { createDiscoverHub, type DiscoverHubController, type DiscoverPlaylistContext } from "./discover-hub";
+import { createCommentDrawer } from "./comments-drawer";
+import {
+  formatCommentCount,
+  getCachedTrackComments,
+  prefetchTrackComments,
+} from "./comments-service";
 import { initSpecularRim } from "./specular-rim";
+import { closeEditContextMenu, installEditContextMenu } from "./edit-context-menu";
 import {
   ALT_PLATFORM_QUALITIES,
   PLATFORM_META,
@@ -81,6 +88,7 @@ import {
   spotifyResolveAudio,
   spotifySearchSongs,
   syncPlatformLike,
+  syncPlatformPlaylistRemove,
   syncSpotifyAccountPremiumRuntime,
   updateAltTrackFeeRuntime,
   type MusicPlatform,
@@ -169,7 +177,7 @@ let wallpaperEffects: WallpaperEffects | undefined;
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 import { logo, brandHeading } from "./brand";
-import { apiUrl, LOOP_MODES, currentLoop, currentQuality, currentUserId, cycleLoop, setLoopMode, QUALITY_LEVELS, detectAccountTier, fetchCover, fetchCovers, fetchDailySongs, fetchGuessYouLike, fetchHeartbeat, fetchLikedIds, fetchLikedState, fetchLoginStatusRaw, fetchLyrics, fetchPersonalFm, fetchPlaylistTracks, fetchRadarTracks, fetchRecommendedPlaylists, fetchSongDetails, fetchSongMaxLevels, fetchUserPlaylists, fetchVipInfo, getNeteaseQualityPref, isNeteaseQualityAuto, likeSong, loginProfile, nextLoopFromEnd, probeQualityLevels, qualityIndexValue, qualityLabelOf, resolveAudio, resolveHeartbeatContext, resolveNeteaseTargetLevel, setCrossWordSourcePreference, setKrcCrossEnhanceEnabled, setNeteaseQualityPref, setQualityIndex, searchSongs, resolveTrack, type AccountTier, type CrossWordSourcePreference, type LoopMode, type Lrc, type NeteaseQualityPref, type QualityLevel, type QualityProbe, type Track, type UserPlaylist } from "./player";
+import { apiUrl, LOOP_MODES, currentLoop, currentQuality, currentUserId, cycleLoop, setLoopMode, QUALITY_LEVELS, detectAccountTier, fetchCover, fetchCovers, fetchDailySongs, fetchGuessYouLike, fetchHeartbeat, fetchLikedIds, fetchLikedState, fetchLoginStatusRaw, fetchLyrics, fetchPersonalFm, fetchPlaylistTracks, fetchRadarTracks, fetchRecommendedPlaylists, fetchSongDetails, fetchSongMaxLevels, fetchUserPlaylists, fetchVipInfo, getNeteaseQualityPref, isNeteaseQualityAuto, likeSong, loginProfile, nextLoopFromEnd, probeQualityLevels, qualityIndexValue, qualityLabelOf, removeTrackFromNeteasePlaylist, resolveAudio, resolveHeartbeatContext, resolveNeteaseTargetLevel, setCrossWordSourcePreference, setKrcCrossEnhanceEnabled, setNeteaseQualityPref, setQualityIndex, searchSongs, resolveTrack, type AccountTier, type CrossWordSourcePreference, type LoopMode, type Lrc, type NeteaseQualityPref, type QualityLevel, type QualityProbe, type Track, type UserPlaylist } from "./player";
 
 // ---- 本机音乐服务：搜索 / 播放（不涉及登录、签名、解密） ----
 let songResults: Track[] = [];
@@ -615,11 +623,13 @@ const trackSignature = (track: Track | null): string =>
  * 没有任何格子变化时连图集都不重传。
  */
 function projectWall() {
+  const prevWallCount = wallLength();
   // 墙的循环长度 = 这一页真的有歌的格数（30 首就 30 格一循环）：空槽不上墙
   let filled = 0;
   while (filled < records.length && trackAtSlot(filled)) filled += 1;
-  setWallCount(Math.max(1, filled));
-  let changed = false;
+  const nextWallCount = Math.max(1, filled);
+  setWallCount(nextWallCount);
+  let changed = prevWallCount !== nextWallCount;
   for (let slot = 0; slot < records.length; slot += 1) {
     const track = trackAtSlot(slot);
     const signature = trackSignature(track);
@@ -631,8 +641,12 @@ function projectWall() {
     changed = true;
   }
   if (changed) pushArrayCovers();
-  // 内容重排后，抽出的那张卡跟着它自己的歌走（不重算任何一格的歌）
+  // 内容重排后，抽出的那张卡跟着它自己的歌走，并同步刷新抽出卡封面贴纸与舞台大标题 HUD
   scene?.retargetSelection(selected);
+  if (changed) {
+    syncSticker(selected);
+    if (ready) updateSelection();
+  }
   renderQueuePanel();
   assertQueueSync();
   syncIdMirrors();
@@ -640,8 +654,18 @@ function projectWall() {
 }
 
 /** 四平台独立队列快照：切换主音源时隔离保存与恢复，杜绝切平台后点「上一首」跳回旧平台 */
+let activePlaylistCtx: DiscoverPlaylistContext | null = null;
 const platformQueueSnapshots: Partial<
-  Record<MusicPlatform, { tracks: Track[]; cursor: number; source: QueueSource; playlistId: number | null }>
+  Record<
+    MusicPlatform,
+    {
+      tracks: Track[];
+      cursor: number;
+      source: QueueSource;
+      playlistId: number | null;
+      playlistCtx: DiscoverPlaylistContext | null;
+    }
+  >
 > = {};
 
 function saveCurrentPlatformQueueSnapshot() {
@@ -654,12 +678,14 @@ function saveCurrentPlatformQueueSnapshot() {
     cursor: clampNumber(queueCursor, 0, pure.length - 1),
     source: queueSource,
     playlistId: queuePlaylistId,
+    playlistCtx: queueSource === "playlist" ? activePlaylistCtx : null,
   };
 }
 
 /** 换队列：cursor 指向要播的那首；强制单平台纯净队列，杜绝跨平台混编 */
 function setQueue(tracks: Track[], cursor: number, source: QueueSource) {
   if (!tracks.length) return;
+  if (source !== "playlist") activePlaylistCtx = null;
   const anchorTrack = tracks[clampNumber(cursor, 0, tracks.length - 1)] ?? tracks[0];
   const anchorPlat = platformOfTrackId(anchorTrack.id);
   const pureTracks = tracks.filter((t) => platformOfTrackId(t.id) === anchorPlat);
@@ -941,10 +967,25 @@ function bindQueueDelegation(list: HTMLOListElement) {
         dispatch({ type: "moveToNext", id: track.id });
         flashQueueRow(track.id);
       } else if (action.dataset.queueAction === "like") toggleQueueLike(track, action);
+      else if (action.dataset.queueAction === "remove") handleQueueRemoveClick(index, action);
       return;
     }
     const row = target.closest<HTMLButtonElement>(".q-main[data-queue-index]");
     if (row) jumpToQueue(Number(row.dataset.queueIndex));
+  });
+  list.addEventListener("contextmenu", (event) => {
+    const target = event.target as HTMLElement;
+    const rowEl = target.closest<HTMLElement>(".q-row");
+    const mainBtn = rowEl?.querySelector<HTMLButtonElement>(".q-main[data-queue-index]");
+    if (!mainBtn) return;
+    const index = Number(mainBtn.dataset.queueIndex);
+    const track = queue[index];
+    if (!track) return;
+    event.preventDefault();
+    openTrackContextMenu(event, track, {
+      queueIndex: index,
+      playlistCtx: queueSource === "playlist" ? activePlaylistCtx : null,
+    });
   });
 }
 
@@ -958,6 +999,8 @@ const QUEUE_GLYPH_LIKE =
 /** 已收藏：实心心，比只换颜色明显 */
 const QUEUE_GLYPH_LIKE_ON =
   '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2S4.6 15.6 4.6 10.5A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.4 3.1c0 5.1-7.4 9.7-7.4 9.7z"/></svg>';
+const QUEUE_GLYPH_REMOVE =
+  '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 const QUEUE_GLYPH_PAUSE =
   '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.4" width="3.4" height="13.2" rx="1.1"/><rect x="13.6" y="5.4" width="3.4" height="13.2" rx="1.1"/></svg>';
 /** 正在取播放地址时的转圈（和“同步”按钮同一个 keyframes） */
@@ -1009,6 +1052,18 @@ function flashQueueRow(id: number) {
   void row.offsetWidth; // 重排一次，动画才能重播
   row.classList.add("flash");
   window.setTimeout(() => row.classList.remove("flash"), 900);
+}
+
+function animateRestoreQueueRow(id: number) {
+  const list = document.querySelector<HTMLOListElement>("#queue-list");
+  const index = queue.findIndex((track) => track.id === id);
+  if (!list || index < 0) return;
+  const row = list.querySelector<HTMLElement>(`.q-main[data-queue-index="${index}"]`)?.closest<HTMLElement>(".q-row");
+  if (!row) return;
+  row.classList.remove("is-restoring");
+  void row.offsetWidth;
+  row.classList.add("is-restoring");
+  window.setTimeout(() => row.classList.remove("is-restoring"), 280);
 }
 
 /** 播不了（没地址/取地址失败）时把那一行的 ▶ 标红，别只在控制台里说 */
@@ -1099,6 +1154,8 @@ function renderQueuePanel(force = false) {
   queueRenderCount += 1;
 
   const upcoming = Math.max(0, queue.length - 1 - queueCursor);
+  const ownedPl = queueSource === "playlist" && activePlaylistCtx?.owned ? activePlaylistCtx : null;
+  const removeTitle = ownedPl ? `从「${ownedPl.name}」或队列移出` : "从当前队列移出";
   const row = (track: Track, index: number) => {
     const isCurrent = index === queueCursor;
     const cover = thumbUrl(covers.get(track.id) ?? track.cover, 96);
@@ -1114,6 +1171,7 @@ function renderQueuePanel(force = false) {
       `<button type="button" class="q-action" data-queue-action="play" data-queue-index="${index}" title="播放" aria-label="播放">${QUEUE_GLYPH_PLAY}</button>` +
       `<button type="button" class="q-action" data-queue-action="next" data-queue-index="${index}" title="下一首播放" aria-label="下一首播放">${QUEUE_GLYPH_NEXT}</button>` +
       `<button type="button" class="q-action${liked ? " on" : ""}" data-queue-action="like" data-queue-index="${index}" title="${liked ? "取消喜欢" : "喜欢"}" aria-label="${liked ? "取消喜欢" : "喜欢"}" aria-pressed="${liked}">${liked ? QUEUE_GLYPH_LIKE_ON : QUEUE_GLYPH_LIKE}</button>` +
+      `<button type="button" class="q-action is-remove" data-queue-action="remove" data-queue-index="${index}" title="${escapeHtml(removeTitle)}" aria-label="${escapeHtml(removeTitle)}">${QUEUE_GLYPH_REMOVE}</button>` +
       `</span></li>`
     );
   };
@@ -1263,6 +1321,10 @@ function setupQueueHover() {
       panel.contains(loopMenuAnchor) &&
       (loopMenu.matches(":hover") || Number(loopMenu.dataset.holdUntil || 0) > performance.now())
     ) {
+      closedAt = 0;
+      return;
+    }
+    if (trackCtxMenu) {
       closedAt = 0;
       return;
     }
@@ -3328,6 +3390,8 @@ const PB_MUTE_ICON =
 
 const PB_SLEEP_ICON =
   '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M20.2 14.8A8.2 8.2 0 1 1 9.2 3.8a6.6 6.6 0 0 0 11 11z"/></svg>';
+const PB_COMMENT_ICON =
+  '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M20.5 11.8a7.8 7.8 0 0 1-11.2 7L4 20.2l1.4-4.6a7.8 7.8 0 1 1 15.1-3.8z"/><path d="M9.2 11.5h5.6M9.2 14.4h3.4"/></svg>';
 const PB_IMMERSIVE_ICON =
   '<svg class="pb-glyph" viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M5 7h10M5 12h14M5 17h8"/><path d="M18.5 14.5l.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8z" style="fill:currentColor;stroke:none"/></svg>';
 
@@ -3366,6 +3430,7 @@ function ensurePlayerBar(): HTMLElement {
     `</div>` +
     `<div class="pb-extras">` +
     `<button type="button" class="pb-icon pb-like" data-action="bar-like" id="pb-like" aria-label="喜欢">${QUEUE_GLYPH_LIKE}</button>` +
+    `<button type="button" class="pb-icon pb-comment-btn" data-action="bar-comments" id="pb-comment" title="歌曲评论" aria-label="歌曲评论">${PB_COMMENT_ICON}<span class="pb-comment-badge" id="pb-comment-badge" hidden></span></button>` +
     `<button type="button" class="pb-text-btn" data-action="cycle-quality" id="pb-quality" title="切换音质">标准</button>` +
     `<button type="button" class="pb-text-btn pb-dl-btn" data-action="bar-desktop-lyrics" id="pb-desktop-lyrics" aria-pressed="false" aria-haspopup="menu" aria-label="歌词显示选项" title="歌词显示（播放栏歌词 / 桌面歌词）">词</button>` +
     `<button type="button" class="pb-icon pb-loop-btn" data-action="bar-loop" id="pb-loop" title="列表循环" aria-label="播放模式：列表循环">${PB_LOOP_ICONS["列表循环"]}</button>` +
@@ -3787,6 +3852,7 @@ function syncPlayerBar() {
       loop.setAttribute("aria-label", `播放模式：${modeLabel}`);
     }
   }
+  syncCommentBarState(track ?? null);
   const quality = bar.querySelector<HTMLElement>("#pb-quality");
   if (quality) {
     const curPlat = activeQualityPlatform();
@@ -5244,7 +5310,7 @@ $("#stage").innerHTML = `
   </section>
   <aside id="queue-panel" class="queue-panel" aria-label="播放队列">
     <header class="queue-head">
-      <div class="queue-head-text"><strong>播放队列</strong><span>QUEUE · 鼠标移开自动隐藏</span></div>
+      <div class="queue-head-text"><strong>播放队列</strong></div>
       <button type="button" class="queue-close" data-action="close-queue" aria-label="关闭队列">×</button>
     </header>
     <div id="queue-now" class="queue-now"></div>
@@ -5255,7 +5321,7 @@ $("#stage").innerHTML = `
   <div id="queue-edge" class="queue-edge" aria-hidden="true"></div>
   <aside id="quick-panel" class="quick-panel" aria-label="快捷控制面板">
     <header class="quick-head">
-      <div class="quick-head-title"><strong>快捷控制</strong><span>QUICK CONTROL</span></div>
+      <div class="quick-head-title"><strong>快捷控制</strong></div>
       <button type="button" class="settings-close-btn" data-qp-action="close" aria-label="关闭快捷控制" title="关闭">×</button>
     </header>
     <div class="quick-body">
@@ -5268,18 +5334,18 @@ $("#stage").innerHTML = `
         </div>
       </section>
       <section class="qp-section">
-        <div class="qp-label">歌单广场 · SOUND ATLAS</div>
+        <div class="qp-label">歌单广场</div>
         <button type="button" class="qp-stage-cta qp-discover-cta" id="qp-discover-cta" data-qp-action="toggle-discover" aria-pressed="false">
           <span class="qp-stage-star" aria-hidden="true">◎</span>
-          <span class="qp-stage-text"><strong>进入歌单广场</strong><small>我的歌单 · 雷达 · 精选歌单 · 排行榜</small></span>
+          <span class="qp-stage-text"><strong>进入歌单广场</strong></span>
           <span class="qp-stage-arrow" aria-hidden="true">↗</span>
         </button>
       </section>
       <section class="qp-section">
-        <div class="qp-label">词幕 · LYRIC STAGE</div>
+        <div class="qp-label">词幕</div>
         <button type="button" class="qp-stage-cta" id="qp-imm-cta" data-qp-imm="toggle" aria-pressed="false">
           <span class="qp-stage-star" aria-hidden="true">✦</span>
-          <span class="qp-stage-text"><strong>进入词幕</strong><small id="qp-imm-sub">光膜 · 电影级逐字排印与外观工坊</small></span>
+          <span class="qp-stage-text"><strong>进入词幕</strong><small id="qp-imm-sub">当前：光膜</small></span>
           <span class="qp-stage-arrow" aria-hidden="true">↗</span>
         </button>
         <div class="qp-imm-grid" role="group" aria-label="词幕背景承载">
@@ -5295,38 +5361,38 @@ $("#stage").innerHTML = `
         <div class="qp-label">常用开关</div>
         <div class="qp-switch-list">
           <button type="button" class="qp-switch-row" data-qp-action="toggle-bar-lyrics" aria-pressed="false">
-            <span class="qp-sw-meta"><strong>播放栏歌词</strong><small>默认界面与迷你胶囊顶部显示实时歌词</small></span>
+            <span class="qp-sw-meta"><strong>播放栏歌词</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-action="toggle-desktop-lyrics" aria-pressed="false">
-            <span class="qp-sw-meta"><strong>桌面歌词</strong><small>独立置顶透明悬浮词条</small></span>
+            <span class="qp-sw-meta"><strong>桌面歌词</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-unlock-btn" id="qp-dl-unlock" data-qp-action="unlock-desktop-lyrics" hidden>
             <span>🔓 桌面歌词已锁定 · 点击解锁</span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="albumAccent" aria-pressed="true">
-            <span class="qp-sw-meta"><strong>封面流光</strong><small>随专辑色调渲染氛围光</small></span>
+            <span class="qp-sw-meta"><strong>封面流光</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="audioFx" aria-pressed="true">
-            <span class="qp-sw-meta"><strong>声波律动</strong><small>实时音频频谱与磁带脉冲</small></span>
+            <span class="qp-sw-meta"><strong>声波律动</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="sound" aria-pressed="true">
-            <span class="qp-sw-meta"><strong>交互提示音</strong><small>按键与磁带机械反馈声</small></span>
+            <span class="qp-sw-meta"><strong>交互提示音</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="showLyricTranslation" aria-pressed="true">
-            <span class="qp-sw-meta"><strong>歌词译文</strong><small>外语歌曲双语对照显示</small></span>
+            <span class="qp-sw-meta"><strong>歌词译文</strong></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="trialAutoNext" aria-pressed="true">
-            <span class="qp-sw-meta"><strong>试听结束自动切歌</strong><small>试听播至进度条圆点处自动切下一首</small></span>
+            <span class="qp-sw-meta"><strong>试听结束自动切歌</strong><small>播至试听终点自动下一首</small></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="kugouFreeListen" aria-pressed="false">
-            <span class="qp-sw-meta"><strong>酷狗概念版免费听</strong><small>酷狗概念版功能 · 关闭后仅播试听</small></span>
+            <span class="qp-sw-meta"><strong>酷狗概念版免费听</strong><small>关闭后仅播试听</small></span>
             <span class="qp-switch-track" aria-hidden="true"><i class="qp-switch-knob"></i></span>
           </button>
           <button type="button" class="qp-switch-row" data-qp-toggle="minimizeToTray" aria-pressed="true">
@@ -5509,6 +5575,8 @@ function toggleQuickPanel(force?: boolean) {
   panel.classList.toggle("open", open);
   syncQuickZoomRail();
   if (open) {
+    commentDrawer.close();
+    closeTrackCtxMenu();
     syncQuickPanel();
     requestAnimationFrame(syncQuickSegSliders);
   }
@@ -5592,7 +5660,7 @@ function syncQuickPanel() {
       detail: "特写",
       floating: "悬浮",
     };
-    if (sub) sub.textContent = `当前背景：${modeLabel[immMode] ?? "光膜"} · 悬停可实时预览`;
+    if (sub) sub.textContent = `当前：${modeLabel[immMode] ?? "光膜"}`;
   }
   panel.querySelectorAll<HTMLButtonElement>("[data-qp-imm]").forEach((btn) => {
     const v = btn.dataset.qpImm;
@@ -6559,13 +6627,6 @@ function applyPlayerPrefs() {
     prefs.lyricScale === "compact" ? "0.9" : prefs.lyricScale === "large" ? "1.15" : "1",
   );
   document.body.dataset.queueEdge = prefs.queueEdgeHover ? "on" : "off";
-  const qSub = document.querySelector<HTMLElement>("#queue-panel .queue-head-text span");
-  if (qSub) {
-    qSub.textContent =
-      prefs.queueAutoHideSec <= 0
-        ? "QUEUE · 手动关闭"
-        : `QUEUE · 移开 ${prefs.queueAutoHideSec} 秒后自动隐藏`;
-  }
   const transBtn = document.getElementById("detail-trans-toggle");
   if (transBtn) {
     transBtn.setAttribute("aria-pressed", String(prefs.showLyricTranslation));
@@ -8200,7 +8261,14 @@ const immersiveLyrics = createImmersiveLyricsController({
     syncQuickPanel();
   },
   onStudioOpenChange: (open) => {
-    if (open) toggleQuickPanel(false);
+    if (open) {
+      toggleQuickPanel(false);
+      commentDrawer.close();
+    }
+  },
+  onOpenComments: () => {
+    const t = nowSong ?? queue[queueCursor] ?? null;
+    commentDrawer.toggleForTrack(t);
   },
   onBarLyricsChange: () => {
     syncDesktopLyricsButtons();
@@ -8728,12 +8796,497 @@ function notify(message: string, critical = false) {
     // 挂到 body 下以脱离 #stage 的 transform scale，保证在所有分辨率下都精准悬浮于播放条上方
     document.body.appendChild(toast);
   }
+  toast.classList.remove("has-action");
   toast.textContent = message;
   toast.classList.add("visible");
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toast.classList.remove("visible");
   }, 1900);
+}
+
+/** 带快捷动作按钮（如 5 秒撤销移出）的轻提示 */
+function notifyWithAction(message: string, actionLabel: string, onAction: () => void, durationMs = 5000) {
+  let toast = document.getElementById("toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "toast";
+    toast.className = "toast";
+    toast.setAttribute("role", "status");
+    document.body.appendChild(toast);
+  } else if (toast.parentElement !== document.body) {
+    document.body.appendChild(toast);
+  }
+  toast.innerHTML = `<span>${escapeHtml(message)}</span><button type="button" class="toast-undo-btn">${escapeHtml(actionLabel)}</button>`;
+  toast.classList.add("has-action", "visible");
+  const btn = toast.querySelector<HTMLButtonElement>(".toast-undo-btn");
+  btn?.addEventListener(
+    "click",
+    () => {
+      window.clearTimeout(toastTimer);
+      toast?.classList.remove("visible", "has-action");
+      onAction();
+    },
+    { once: true },
+  );
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toast?.classList.remove("visible", "has-action");
+  }, durationMs);
+}
+
+/* ---- 四平台评论抽屉 + 单曲右键/移出二选一浮层 + 歌单移出核心 ---- */
+let lastCommentCountTrackId: number | null = null;
+let commentCountReqSeq = 0;
+
+function updateCommentBarBadge(trackId: number, total: number | null) {
+  const cur = nowSong ?? queue[queueCursor] ?? null;
+  if (!cur || cur.id !== trackId) return;
+  const badge = document.getElementById("pb-comment-badge");
+  if (!badge) return;
+  const label = total && total > 0 ? formatCommentCount(total) : "";
+  if (label) {
+    badge.textContent = label;
+    badge.hidden = false;
+  } else {
+    badge.textContent = "";
+    badge.hidden = true;
+  }
+}
+
+const commentDrawer = createCommentDrawer({
+  onOpenLogin: (platform) => {
+    if (platform === "netease") void openLoginCard();
+    else accountHub.open(platform);
+  },
+  onNotify: (msg, critical) => notify(msg, critical),
+  onPlayTick: () => audio.play("ui-tick"),
+  onCountUpdated: (trackId, total) => updateCommentBarBadge(trackId, total),
+  onStateChange: (isOpen) => {
+    const btn = document.getElementById("pb-comment");
+    if (btn) {
+      btn.classList.toggle("is-active", isOpen);
+      btn.setAttribute("aria-pressed", String(isOpen));
+    }
+    if (isOpen) {
+      toggleQuickPanel(false);
+      closeTrackCtxMenu();
+      closePlaylistsMenu();
+      closeQualityMenu();
+      closeLoopMenu();
+      closeSleepMenu();
+    }
+  },
+});
+
+let commentPrefetchTimer = 0;
+let commentSecondaryPrefetchTimer = 0;
+
+function syncCommentBarState(track: Track | null) {
+  const btn = document.getElementById("pb-comment");
+  const badge = document.getElementById("pb-comment-badge");
+  if (btn) {
+    btn.classList.toggle("is-active", commentDrawer.isOpen);
+    btn.setAttribute("aria-pressed", String(commentDrawer.isOpen));
+  }
+  if (!track) {
+    lastCommentCountTrackId = null;
+    window.clearTimeout(commentPrefetchTimer);
+    window.clearTimeout(commentSecondaryPrefetchTimer);
+    if (badge) {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+    return;
+  }
+  commentDrawer.syncTrackIfOpen(track);
+  if (lastCommentCountTrackId === track.id) return;
+  lastCommentCountTrackId = track.id;
+  window.clearTimeout(commentPrefetchTimer);
+  window.clearTimeout(commentSecondaryPrefetchTimer);
+
+  const cachedHot = getCachedTrackComments(track, "hot");
+  if (cachedHot) {
+    updateCommentBarBadge(track.id, cachedHot.total);
+  } else if (badge) {
+    badge.textContent = "";
+    badge.hidden = true;
+  }
+
+  const seq = ++commentCountReqSeq;
+  // 错峰 320ms 静默预拉当前曲首屏热评（兼得底栏角标与 0ms 秒开乐评，绝不与音频首帧抢带宽）
+  commentPrefetchTimer = window.setTimeout(() => {
+    void prefetchTrackComments(track, "hot").then((res) => {
+      if (seq !== commentCountReqSeq) return;
+      updateCommentBarBadge(track.id, res ? res.total : null);
+    });
+  }, cachedHot ? 0 : 320);
+
+  // 播满 2.2s 后低优预热当前曲「最新评论」+ 队列下一曲首屏热评
+  commentSecondaryPrefetchTimer = window.setTimeout(() => {
+    if (seq !== commentCountReqSeq) return;
+    void prefetchTrackComments(track, "latest");
+    const curIdx = queue.findIndex((t) => t.id === track.id);
+    const nextTrack = curIdx >= 0 ? queue[(curIdx + 1) % Math.max(1, queue.length)] : null;
+    if (nextTrack && nextTrack.id !== track.id) {
+      void prefetchTrackComments(nextTrack, "hot");
+    }
+  }, 2200);
+}
+
+// 悬停底栏评论键或沉浸歌词「乐评」键即刻预热当前曲热评与最新评论
+document.addEventListener(
+  "pointerenter",
+  (ev) => {
+    const el = ev.target instanceof HTMLElement ? ev.target : null;
+    if (!el) return;
+    if (el.id === "pb-comment" || el.id === "imm-comment-btn") {
+      const cur = nowSong ?? queue[queueCursor] ?? null;
+      if (cur) {
+        void prefetchTrackComments(cur, "hot");
+        void prefetchTrackComments(cur, "latest");
+      }
+    }
+  },
+  true,
+);
+
+let trackCtxMenu: HTMLDivElement | null = null;
+const CTX_ICO = {
+  play: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.6l7.5 4.4L5 12.4V3.6z"/></svg>`,
+  next: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h6.5M3 8h6.5M3 11.5h4.5M11.5 9.5v4M9.5 11.5h4"/></svg>`,
+  heartOff: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.4S2.5 9.9 2.5 5.8a3 3 0 0 1 5.5-1.7 3 3 0 0 1 5.5 1.7c0 4.1-5.5 7.6-5.5 7.6z"/></svg>`,
+  heartOn: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 13.5S2.4 10 2.4 5.8a3.1 3.1 0 0 1 5.6-1.8 3.1 3.1 0 0 1 5.6 1.8C13.6 10 8 13.5 8 13.5z"/></svg>`,
+  comment: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 2v-2H3A1.5 1.5 0 0 1 1.5 11V5A1.5 1.5 0 0 1 3 3.5z"/></svg>`,
+  remove: `<svg class="track-ctx-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>`,
+};
+function closeTrackCtxMenu() {
+  if (!trackCtxMenu) return;
+  trackCtxMenu.remove();
+  trackCtxMenu = null;
+  window.removeEventListener("pointerdown", onTrackCtxOutside, true);
+  window.removeEventListener("scroll", closeTrackCtxMenu, true);
+  window.removeEventListener("keydown", onTrackCtxKeydown, true);
+}
+function onTrackCtxOutside(ev: PointerEvent) {
+  if (trackCtxMenu && !trackCtxMenu.contains(ev.target as Node)) closeTrackCtxMenu();
+}
+function onTrackCtxKeydown(ev: KeyboardEvent) {
+  if (ev.key === "Escape" && trackCtxMenu) {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    closeTrackCtxMenu();
+  }
+}
+
+function mountTrackCtxMenu(
+  x: number,
+  y: number,
+  headerText: string,
+  entries: Array<{ label: string; icon?: string; danger?: boolean; sepBefore?: boolean; run: () => void }>,
+) {
+  closeTrackCtxMenu();
+  closeEditContextMenu();
+  const menu = document.createElement("div");
+  menu.className = "track-ctx-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML =
+    `<div class="track-ctx-head">${escapeHtml(headerText)}</div>` +
+    entries
+      .map(
+        (it, idx) =>
+          `${it.sepBefore ? `<div class="track-ctx-sep" role="separator"></div>` : ""}` +
+          `<button type="button" class="track-ctx-item${it.danger ? " is-danger" : ""}" role="menuitem" data-ctx-idx="${idx}">${it.icon ?? ""}<span>${escapeHtml(it.label)}</span></button>`,
+      )
+      .join("");
+  document.body.appendChild(menu);
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(10, Math.min(window.innerWidth - rect.width - 10, x));
+  const top = Math.max(10, Math.min(window.innerHeight - rect.height - 10, y));
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  trackCtxMenu = menu;
+  menu.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-ctx-idx]");
+    if (!btn) return;
+    const item = entries[Number(btn.dataset.ctxIdx)];
+    closeTrackCtxMenu();
+    audio.play("ui-tick");
+    item?.run();
+  });
+  window.addEventListener("pointerdown", onTrackCtxOutside, true);
+  window.addEventListener("scroll", closeTrackCtxMenu, true);
+  window.addEventListener("keydown", onTrackCtxKeydown, true);
+}
+
+function isActiveMatrixPlaylist(ctx: DiscoverPlaylistContext): boolean {
+  if (ctx.isLikedList && (queueSource === "heart" || activePlaylistCtx?.isLikedList)) return true;
+  if (queueSource === "playlist") {
+    if (activePlaylistCtx && activePlaylistCtx.platform === ctx.platform) {
+      if (activePlaylistCtx.id && ctx.id && String(activePlaylistCtx.id) === String(ctx.id)) return true;
+      if (ctx.numericId && activePlaylistCtx.numericId === ctx.numericId) return true;
+      if (ctx.listid && activePlaylistCtx.listid === ctx.listid) return true;
+    }
+    if (
+      ctx.platform === "netease" &&
+      ctx.numericId &&
+      (activePlaylistId === ctx.numericId || queuePlaylistId === ctx.numericId)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pruneTrackFromPlaylistCaches(trackId: number, ctx: DiscoverPlaylistContext) {
+  if (ctx.platform === "netease" && ctx.numericId) {
+    const hit = playlistTracksCache.get(ctx.numericId);
+    if (hit) {
+      playlistTracksCache.set(ctx.numericId, {
+        tracks: hit.tracks.filter((t) => t.id !== trackId),
+        savedAt: hit.savedAt,
+      });
+    }
+  }
+  for (const [key, data] of sourceCache.entries()) {
+    const matchHeart = ctx.isLikedList && (key === "heart" || key === `${ctx.platform}:heart`);
+    const matchPl = Boolean(ctx.numericId && data.playlistId === ctx.numericId);
+    if (!matchHeart && !matchPl) continue;
+    if (data.tracks.some((t) => t.id === trackId)) {
+      sourceCache.set(key, { ...data, tracks: data.tracks.filter((t) => t.id !== trackId) });
+    }
+  }
+  const snap = platformQueueSnapshots[ctx.platform];
+  if (snap && snap.tracks.some((t) => t.id === trackId)) {
+    const snapMatch =
+      (ctx.isLikedList && (snap.source === "heart" || snap.playlistCtx?.isLikedList)) ||
+      (snap.source === "playlist" &&
+        ((ctx.numericId && snap.playlistId === ctx.numericId) ||
+          (snap.playlistCtx &&
+            (String(snap.playlistCtx.id) === String(ctx.id) ||
+              (ctx.listid && snap.playlistCtx.listid === ctx.listid)))));
+    if (snapMatch) {
+      snap.tracks = snap.tracks.filter((t) => t.id !== trackId);
+      snap.cursor = clampNumber(snap.cursor, 0, Math.max(0, snap.tracks.length - 1));
+    }
+  }
+  discoverHubRef?.prunePlaylistTrack(trackId, ctx);
+}
+
+const removingQueueTrackIds = new Set<number>();
+
+/** 仅从当前播放队列移出（带 210ms 丝滑左滑塌缩退场与 5 秒原位展开撤销，100% 同步 3D 磁带矩阵） */
+function removeTrackFromQueueOnly(index: number, showUndo = true, animate = true) {
+  const removed = queue[index];
+  if (!removed || removingQueueTrackIds.has(removed.id)) return;
+
+  const commitRemove = () => {
+    removingQueueTrackIds.delete(removed.id);
+    const liveIdx = queue.findIndex((t) => t.id === removed.id);
+    if (liveIdx < 0) return;
+    const plat = platformOfTrackId(removed.id);
+    const wasCurrent = nowSong?.id === removed.id;
+    const wasPlaying = wasCurrent && playIntent && !songAudio.paused;
+    if (pendingPlay?.track.id === removed.id) {
+      pendingPlay = null;
+      window.clearTimeout(selectPlayTimer);
+      window.clearTimeout(selectPrewarmTimer);
+    }
+    dispatch({ type: "remove", id: removed.id });
+    if (queue.length > 0) saveCurrentPlatformQueueSnapshot();
+    else delete platformQueueSnapshots[plat];
+
+    if (wasCurrent) {
+      if (queue.length > 0) {
+        const nextTrack = queue[clampNumber(queueCursor, 0, queue.length - 1)];
+        if (nextTrack) {
+          nowSong = nextTrack;
+          if (wasPlaying) {
+            void playSong(nextTrack);
+          } else {
+            songAudio.pause();
+            syncPlayerBar();
+          }
+        }
+      } else {
+        playToken += 1;
+        playIntent = false;
+        songAudio.pause();
+        songAudio.removeAttribute("src");
+        songAudio.load();
+        nowSong = null;
+        syncPlayerBar();
+      }
+    }
+    renderQueuePanel(true);
+
+    if (showUndo) {
+      notifyWithAction(`已移出《${removed.name}》`, "撤销", () => {
+        dispatch({ type: "insertAt", track: removed, index: liveIdx });
+        saveCurrentPlatformQueueSnapshot();
+        renderQueuePanel(true);
+        animateRestoreQueueRow(removed.id);
+      });
+    }
+  };
+
+  const panel = document.querySelector<HTMLElement>("#queue-panel");
+  const rowEl =
+    animate && panel?.classList.contains("open")
+      ? document
+          .querySelector<HTMLElement>(`#queue-list .q-main[data-queue-index="${index}"]`)
+          ?.closest<HTMLElement>(".q-row") ?? null
+      : null;
+
+  if (rowEl) {
+    removingQueueTrackIds.add(removed.id);
+    rowEl.classList.add("is-removing");
+    window.setTimeout(commitRemove, 205);
+  } else {
+    commitRemove();
+  }
+}
+
+/** 从四平台用户自建云端歌单真实移出歌曲（失败立即拦截提示，绝不伪造成功） */
+async function removeTrackFromOwnedPlaylist(
+  track: Track,
+  ctx: DiscoverPlaylistContext,
+): Promise<boolean> {
+  if (!ctx.owned) {
+    notify("该歌单非本人自建，无法同步修改云端曲目", true);
+    return false;
+  }
+  if (ctx.isLikedList) {
+    if (isTrackLiked(track.id)) {
+      const ok = await toggleCloudFavorite(track, { bypassUnlockConfirm: true });
+      if (!ok) return false;
+    }
+    pruneTrackFromPlaylistCaches(track.id, ctx);
+    const qIdx = queue.findIndex((t) => t.id === track.id);
+    if (qIdx >= 0 && isActiveMatrixPlaylist(ctx)) {
+      removeTrackFromQueueOnly(qIdx, false);
+    }
+    return true;
+  }
+
+  let res: { ok: boolean; error?: string; authRequired?: boolean };
+  if (ctx.platform === "netease") {
+    const pid = ctx.numericId || Number(ctx.id);
+    res = await removeTrackFromNeteasePlaylist(pid, track.id);
+  } else {
+    res = await syncPlatformPlaylistRemove({
+      platform: ctx.platform,
+      playlistId: ctx.id,
+      listid: ctx.listid,
+      dirid: ctx.dirid,
+      trackId: track.id,
+      fallbackMeta: { name: track.name, artist: track.artist },
+    });
+  }
+
+  if (!res.ok) {
+    notify(res.error || `从「${ctx.name}」移出失败`, true);
+    if (res.authRequired) {
+      if (ctx.platform === "netease") void openLoginCard();
+      else accountHub.open(ctx.platform);
+    }
+    return false;
+  }
+
+  // 云端真实移出成功后同步刷新四平台多级缓存与 3D 磁带矩阵队列
+  pruneTrackFromPlaylistCaches(track.id, ctx);
+  const qIdx = queue.findIndex((t) => t.id === track.id);
+  if (qIdx >= 0 && isActiveMatrixPlaylist(ctx)) {
+    removeTrackFromQueueOnly(qIdx, false);
+  }
+  notify(`已从「${ctx.name}」移出《${track.name}》`);
+  return true;
+}
+
+function handleQueueRemoveClick(index: number, anchor: HTMLElement) {
+  const track = queue[index];
+  if (!track) return;
+  const ctx = queueSource === "playlist" && activePlaylistCtx?.owned ? activePlaylistCtx : null;
+  if (!ctx) {
+    audio.play("ui-tick");
+    removeTrackFromQueueOnly(index, true);
+    return;
+  }
+  const rect = anchor.getBoundingClientRect();
+  mountTrackCtxMenu(rect.right - 180, rect.bottom + 6, track.name, [
+    {
+      label: `从「${ctx.name}」移出`,
+      icon: CTX_ICO.remove,
+      danger: true,
+      run: () => void removeTrackFromOwnedPlaylist(track, ctx),
+    },
+    {
+      label: "仅移出队列",
+      icon: CTX_ICO.remove,
+      run: () => removeTrackFromQueueOnly(index, true),
+    },
+  ]);
+}
+
+function openTrackContextMenu(
+  ev: MouseEvent,
+  track: Track,
+  opts: { queueIndex?: number; playlistCtx?: DiscoverPlaylistContext | null } = {},
+) {
+  // 打开右键菜单瞬间提前预热该曲首屏热评，点「查看歌曲乐评」直接 0ms 秒开
+  void prefetchTrackComments(track, "hot");
+  const liked = isTrackLiked(track.id);
+  const inQueueIdx =
+    typeof opts.queueIndex === "number" ? opts.queueIndex : queue.findIndex((t) => t.id === track.id);
+  const entries: Array<{ label: string; icon?: string; danger?: boolean; sepBefore?: boolean; run: () => void }> = [
+    {
+      label: "立即播放",
+      icon: CTX_ICO.play,
+      run: () => {
+        if (inQueueIdx >= 0) jumpToQueue(inQueueIdx);
+        else void playSong(track);
+      },
+    },
+    {
+      label: "下一首播放",
+      icon: CTX_ICO.next,
+      run: () => {
+        if (inQueueIdx >= 0) dispatch({ type: "moveToNext", id: track.id });
+        else dispatch({ type: "insertNext", track });
+        notify(`已加入下一首：《${track.name}》`);
+      },
+    },
+    {
+      label: liked ? "取消喜欢" : "加入我喜欢",
+      icon: liked ? CTX_ICO.heartOn : CTX_ICO.heartOff,
+      run: () => void toggleCloudFavorite(track),
+    },
+    {
+      label: "查看歌曲评论",
+      icon: CTX_ICO.comment,
+      run: () => commentDrawer.openForTrack(track),
+    },
+  ];
+  if (inQueueIdx >= 0) {
+    entries.push({
+      label: "仅移出队列",
+      icon: CTX_ICO.remove,
+      sepBefore: true,
+      danger: !opts.playlistCtx?.owned,
+      run: () => removeTrackFromQueueOnly(inQueueIdx, true),
+    });
+  }
+  if (opts.playlistCtx?.owned) {
+    const ctx = opts.playlistCtx;
+    entries.push({
+      label: `从「${ctx.name}」移出`,
+      icon: CTX_ICO.remove,
+      sepBefore: inQueueIdx < 0,
+      danger: true,
+      run: () => void removeTrackFromOwnedPlaylist(track, ctx),
+    });
+  }
+  mountTrackCtxMenu(ev.clientX, ev.clientY, `${track.name} · ${track.artist || ""}`, entries);
 }
 
 /* ---- 系统级 Media Session（锁屏/任务栏/键盘媒体键联动） ---- */
@@ -9297,12 +9850,23 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
 
     const loadAltLists = async () => {
       const host = menu.querySelector<HTMLElement>(".playlist-menu-list");
-      let items: Array<{ id: string; listid?: string; name: string; cover?: string; sub: string }> = [];
+      let items: Array<{
+        id: string;
+        listid?: string;
+        dirid?: number;
+        owned?: boolean;
+        isLikedList?: boolean;
+        name: string;
+        cover?: string;
+        sub: string;
+      }> = [];
       if (plat === "kugou") {
         const pls = await kugouFetchUserPlaylists();
         items = pls.map((p) => ({
           id: p.globalCollectionId,
           listid: p.listid,
+          owned: p.owned,
+          isLikedList: p.isLikedList,
           name: p.name,
           cover: p.cover || getCachedPlaylistCover("kugou", p.listid || p.globalCollectionId),
           sub: `${p.count} 首 · 酷狗`,
@@ -9311,6 +9875,9 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
         const pls = await qqFetchUserPlaylists();
         items = pls.map((p) => ({
           id: p.id,
+          dirid: p.dirid,
+          owned: p.owned,
+          isLikedList: p.isLikedList,
           name: p.name,
           cover: p.cover,
           sub: p.count ? `${p.count} 首 · ${p.subtitle || "QQ 音乐"}` : p.subtitle || "QQ 音乐",
@@ -9319,6 +9886,7 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
         const pls = await spotifyFetchUserPlaylists();
         items = pls.map((p) => ({
           id: p.id,
+          owned: p.owned,
           name: p.name,
           cover: p.cover,
           sub: p.count ? `${p.count} 首 · ${p.subtitle || "Spotify"}` : p.subtitle || "Spotify",
@@ -9332,7 +9900,7 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
       host.innerHTML = items
         .map(
           (pl) =>
-            `<button type="button" class="playlist-menu-item" data-alt-pl-id="${escapeHtml(pl.id)}"${pl.listid ? ` data-alt-listid="${escapeHtml(pl.listid)}"` : ""} data-pl-name="${escapeHtml(pl.name)}"${rowAccentAttrs(pl.cover)}>` +
+            `<button type="button" class="playlist-menu-item" data-alt-pl-id="${escapeHtml(pl.id)}"${pl.listid ? ` data-alt-listid="${escapeHtml(pl.listid)}"` : ""}${pl.dirid ? ` data-alt-dirid="${pl.dirid}"` : ""}${pl.owned ? ' data-alt-owned="1"' : ""}${pl.isLikedList ? ' data-alt-liked="1"' : ""} data-pl-name="${escapeHtml(pl.name)}"${rowAccentAttrs(pl.cover)}>` +
             `<span class="playlist-menu-cover">${pl.cover ? `<img src="${escapeHtml(pl.cover)}" alt="" loading="lazy" decoding="async" />` : "♪"}</span>` +
             `<span class="playlist-menu-meta"><strong>${escapeHtml(pl.name)}</strong><span>${escapeHtml(pl.sub)}</span></span>` +
             `</button>`,
@@ -9351,6 +9919,9 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
       if (!btn) return;
       const pid = btn.dataset.altPlId || "";
       const listid = btn.dataset.altListid || "";
+      const dirid = Number(btn.dataset.altDirid || 0) || undefined;
+      const owned = btn.dataset.altOwned === "1";
+      const isLikedList = btn.dataset.altLiked === "1";
       const name = btn.dataset.plName || `${platMeta.shortName}歌单`;
       closePlaylistsMenu();
       const tracks =
@@ -9364,6 +9935,15 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
         return;
       }
       activePlaylistId = null;
+      activePlaylistCtx = {
+        platform: plat,
+        id: pid,
+        listid: listid || undefined,
+        dirid,
+        name,
+        owned,
+        isLikedList,
+      };
       setQueue(
         tracks.map((t) => ({
           id: t.id,
@@ -9497,8 +10077,18 @@ async function openPlaylistsMenu(anchor: HTMLElement) {
           notify(`歌单「${plName}」里还没有歌曲`);
           return;
         }
+        const plInfo = cachedUserPlaylists?.find((p) => p.id === plId);
+        const plIdx = cachedUserPlaylists?.findIndex((p) => p.id === plId) ?? -1;
         activePlaylistId = plId;
         queuePlaylistId = plId;
+        activePlaylistCtx = {
+          platform: "netease",
+          id: String(plId),
+          numericId: plId,
+          name: plName,
+          owned: plInfo ? !plInfo.subscribed : false,
+          isLikedList: Boolean(plInfo && !plInfo.subscribed && (plIdx === 0 || /喜欢的音乐/.test(plName))),
+        };
         setQueue(tracks, 0, "playlist");
         select(0);
         void fillCoversForQueue();
@@ -10439,6 +11029,7 @@ const accountHub = createAccountHub({
     await refreshLoginLabel();
     clearSourceCacheForPlatform("netease");
     void syncLikedForPlatform("netease", true);
+    commentDrawer.refreshAuthState();
     notify(prof.nickname ? `网易云已登录：${prof.nickname}` : "网易云登录成功");
     if (activePrimaryPlatform() === "netease") {
       discoverHubRef?.prefetch(true);
@@ -10454,6 +11045,7 @@ const accountHub = createAccountHub({
     accountTier = "none";
     clampNeteaseQualityForTier();
     handlePlatformSignedOut("netease");
+    commentDrawer.refreshAuthState();
     notify("已退出网易云账号");
   },
   onKugouLoggedIn: async (acc) => {
@@ -10462,6 +11054,7 @@ const accountHub = createAccountHub({
     if (prefs.kugouFreeListen) void ensureKugouUserAuth(true);
     void detectAltAccountTier("kugou", true).then(() => refreshAltTierViews());
     void syncLikedForPlatform("kugou", true);
+    commentDrawer.refreshAuthState();
     notify(`酷狗已登录：${acc.nickname || "酷狗账号"}`);
     if (activePrimaryPlatform() === "kugou") {
       clearSourceCacheForPlatform("kugou");
@@ -10475,12 +11068,14 @@ const accountHub = createAccountHub({
     clearAltAccountTierCache("kugou");
     clearKugouLikedCaches();
     handlePlatformSignedOut("kugou");
+    commentDrawer.refreshAuthState();
     notify("已退出酷狗账号");
   },
   onQqLoggedIn: async (acc) => {
     void refreshLoginLabel();
     void detectAltAccountTier("qq", true).then(() => refreshAltTierViews());
     void syncLikedForPlatform("qq", true);
+    commentDrawer.refreshAuthState();
     notify(`QQ 音乐已连接：${acc.nickname || "QQ 音乐账号"}`);
     if (activePrimaryPlatform() === "qq") {
       clearSourceCacheForPlatform("qq");
@@ -10493,11 +11088,13 @@ const accountHub = createAccountHub({
   onQqSignedOut: () => {
     clearAltAccountTierCache("qq");
     handlePlatformSignedOut("qq");
+    commentDrawer.refreshAuthState();
     notify("已退出 QQ 音乐账号");
   },
   onSpotifyLoggedIn: async (acc) => {
     void refreshLoginLabel();
     void syncLikedForPlatform("spotify", true);
+    commentDrawer.refreshAuthState();
     notify(`Spotify 已连接：${acc.nickname || "Spotify 账号"}${acc.premium ? "（Premium）" : "（Free）"}`);
     if (activePrimaryPlatform() === "spotify") {
       clearSourceCacheForPlatform("spotify");
@@ -10511,6 +11108,7 @@ const accountHub = createAccountHub({
     clearAltAccountTierCache("spotify");
     void spotifyLogout();
     handlePlatformSignedOut("spotify");
+    commentDrawer.refreshAuthState();
     notify("已退出 Spotify 账号");
   },
   onPrimaryChanged: (platform) => {
@@ -10537,6 +11135,7 @@ const accountHub = createAccountHub({
     );
     if (restoredFromSnap && snap) {
       queuePlaylistId = snap.playlistId;
+      activePlaylistCtx = snap.playlistCtx ?? null;
       setQueue(snap.tracks, snap.cursor, snap.source);
       select(queueSlot());
     } else {
@@ -10544,9 +11143,11 @@ const accountHub = createAccountHub({
       queueCursor = 0;
       queueWindow = 0;
       queuePlaylistId = null;
+      activePlaylistCtx = null;
       wallSlots.fill(null);
       renderQueuePanel(true);
     }
+    commentDrawer.refreshAuthState();
 
     if (platform === "netease") {
       refreshAccountTier(false);
@@ -10746,24 +11347,27 @@ const discoverHub = createDiscoverHub({
   isTrackLiked: (id) => isTrackLiked(id),
   renderVipBadge: (track) => vipBadge(effectiveTrackFee(track), track.id),
   isTrackVisible: (track) => shouldShowTrack(track),
-  onPlayTrack: (track, list, label) => {
+  onPlayTrack: (track, list, label, ctx) => {
     const idx = Math.max(0, list.findIndex((t) => t.id === track.id));
+    activePlaylistCtx = ctx ?? null;
     if (list.length > 0) {
       setQueue(list, idx, "playlist");
     }
     void playSong(track);
     notify(`▶ ${label} · ${track.name}`);
   },
-  onPlayAll: (tracks, label, playlistId) => {
+  onPlayAll: (tracks, label, playlistId, ctx) => {
     if (!tracks.length) return;
     activePlaylistId = playlistId ?? null;
+    activePlaylistCtx = ctx ?? null;
     setQueue(tracks, 0, "playlist");
     void playSong(tracks[0]);
     notify(`▶ 开始播放「${label}」（${tracks.length} 首）`);
   },
-  onLoadToWall: (tracks, label, playlistId) => {
+  onLoadToWall: (tracks, label, playlistId, ctx) => {
     if (!tracks.length) return;
     activePlaylistId = playlistId ?? null;
+    activePlaylistCtx = ctx ?? null;
     setQueue(tracks, 0, "playlist");
     select(0);
     notify(`⊞ 已将「${label}」（${tracks.length} 首）装入 3D 磁带墙`);
@@ -10771,6 +11375,9 @@ const discoverHub = createDiscoverHub({
   onToggleLike: (track) => {
     void toggleCloudFavorite(track);
   },
+  onRemoveFromPlaylist: (track, ctx) => removeTrackFromOwnedPlaylist(track, ctx),
+  onOpenComments: (track) => commentDrawer.openForTrack(track),
+  onTrackContextMenu: (ev, track, ctx) => openTrackContextMenu(ev, track, { playlistCtx: ctx ?? null }),
   onPlayTick: () => audio.play("ui-tick"),
   onNotify: (msg) => notify(msg),
   onExtractAccent: (url) => extractCoverAccent(url),
@@ -10807,6 +11414,7 @@ window.setTimeout(() => triggerBootPrewarm(), 2500);
 };
 
 initSpecularRim();
+installEditContextMenu();
 
 let lastAuthCacheSig = "";
 
@@ -12457,6 +13065,23 @@ function bindModernListActions() {
       const id = Number(mainBtn.dataset.savedId);
       if (Number.isFinite(id)) redirectCrossPlatformTrackToSearch(savedRowTrack(id));
     }
+  });
+  results.addEventListener("contextmenu", (event) => {
+    const rowEl = (event.target as HTMLElement | null)?.closest<HTMLElement>(".m-row");
+    if (!rowEl) return;
+    let track: Track | null = null;
+    if (rowEl.dataset.rowId) {
+      const id = Number(rowEl.dataset.rowId);
+      if (Number.isFinite(id)) track = savedRowTrack(id);
+    } else if (rowEl.dataset.trackKind && rowEl.dataset.trackIdx !== undefined) {
+      const kind = rowEl.dataset.trackKind;
+      const idx = Number(rowEl.dataset.trackIdx);
+      const list = kind === "guess" ? guessSongs : kind === "history" ? visibleHistoryTracks : songResults;
+      track = list[idx] ?? null;
+    }
+    if (!track) return;
+    event.preventDefault();
+    openTrackContextMenu(event, track);
   });
 }
 
@@ -14394,6 +15019,11 @@ document.addEventListener("click", (e) => {
     syncPlayerBar();
     return;
   }
+  if (action === "bar-comments") {
+    audio.play("ui-tick");
+    commentDrawer.toggleForTrack(nowSong ?? queue[queueCursor] ?? null);
+    return;
+  }
   if (action === "bar-open") {
     // 点播放条封面 = 打开当前这首歌的 3D 特写（支持在歌单广场内直接景深穿透切入，且跨分页自动精准对齐曲目）
     const track = nowSong ?? queue[queueCursor];
@@ -14682,10 +15312,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape") {
-    if (playlistsMenu) closePlaylistsMenu();
+    if (trackCtxMenu) closeTrackCtxMenu();
+    else if (playlistsMenu) closePlaylistsMenu();
     else if (qualityMenu) closeQualityMenu();
     else if (loopMenu) closeLoopMenu();
     else if (sleepMenu) closeSleepMenu();
+    else if (commentDrawer.isOpen) commentDrawer.close();
     else if (accountHub.isOpen) accountHub.close();
     else if (modal) closeModal();
     else if (document.querySelector("#quick-panel.open")) toggleQuickPanel(false);

@@ -5155,6 +5155,38 @@ export async function likeSong(
   return { ok: false, error: "网易云接口无响应" };
 }
 
+/** 从网易云自建歌单移出歌曲（真实同步云端，失败绝不假成功） */
+export async function removeTrackFromNeteasePlaylist(
+  playlistId: number,
+  trackId: number,
+): Promise<{ ok: boolean; error?: string; authRequired?: boolean }> {
+  if (!Number.isFinite(playlistId) || playlistId <= 0 || !Number.isFinite(trackId) || trackId <= 0) {
+    return { ok: false, error: "缺少有效的网易云歌单或歌曲 ID" };
+  }
+  try {
+    const data = await api<{ status?: number; body?: { code?: number; message?: string }; code?: number; message?: string; msg?: string }>(
+      "/playlist/tracks",
+      {
+        op: "del",
+        pid: String(playlistId),
+        tracks: String(trackId),
+        timestamp: String(Date.now()),
+      },
+    );
+    const code = Number(data?.body?.code ?? data?.code ?? data?.status ?? -1);
+    if (code === 200) return { ok: true };
+    if (code === 301) {
+      return { ok: false, authRequired: true, error: "网易云登录态已失效，请重新登录" };
+    }
+    return {
+      ok: false,
+      error: data?.body?.message || data?.message || data?.msg || `网易云歌单移出失败(${code})`,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "网易云网络超时" };
+  }
+}
+
 /** 查这些歌在账号里是否已收藏（返回已收藏的 id 集合） */
 export async function fetchLikedState(ids: number[]): Promise<Set<number>> {
   const out = new Set<number>();

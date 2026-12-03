@@ -797,9 +797,9 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
         `</div>` +
         `<div class="hub-qr-aside">` +
         `<ul class="hub-qr-steps">` +
-        `<li><em>01</em><span>${step1}</span></li>` +
-        `<li><em>02</em><span>对准左侧光学取景框完成授权</span></li>` +
-        `<li><em>03</em><span>凭证仅存本机，可与其它平台并存</span></li>` +
+        `<li><span>${step1}</span></li>` +
+        `<li><span>扫码确认登录授权</span></li>` +
+        `<li><span>登录状态仅保存在本机，可多平台并存</span></li>` +
         `</ul>` +
         `<div class="hub-status-pill" id="hub-qr-pill"><i class="hub-status-dot"></i><span>等待生成二维码…</span></div>` +
         `</div>` +
@@ -1245,9 +1245,9 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       `<div class="hub-auth-content"><div class="hub-auth-view">` +
       `<div class="hub-sms-layout">` +
       `<ul class="hub-qr-steps">` +
-      `<li><em>01</em><span>点击下方按钮，将自动在系统浏览器打开 Spotify 官方授权页</span></li>` +
-      `<li><em>02</em><span>登录并同意授权后自动回调至本机加密会话（无需手动复制 Cookie）</span></li>` +
-      `<li><em>03</em><span>Premium 会员支持原声直连播放；Free 账号支持浏览歌单、收藏与发现推荐</span></li>` +
+      `<li><span>点击下方按钮在浏览器打开 Spotify 官方授权页</span></li>` +
+      `<li><span>确认授权后将自动返回完成登录</span></li>` +
+      `<li><span>Premium 支持原声直连播放；Free 支持浏览歌单与推荐</span></li>` +
       `</ul>` +
       `<div class="hub-status-pill" id="hub-sp-pill"><i class="hub-status-dot"></i><span>准备就绪，等待发起授权</span></div>` +
       `<a class="hub-btn" id="hub-sp-fallback-link" href="#" target="_blank" rel="noopener noreferrer" hidden style="align-self:flex-start;text-decoration:none;">↗ 若浏览器未自动弹出，点此手动打开授权页</a>` +
@@ -1484,7 +1484,7 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       `<div class="hub-modal" role="dialog" aria-modal="true" aria-label="多平台音源与账号中心">` +
       `<header class="hub-head">` +
       `<div class="hub-head-title"><strong>音源与账号枢纽</strong><span>MULTI-DECK ARCHIVE</span></div>` +
-      `<div class="hub-head-right"><span class="hub-kbd-hint">↑↓ / 1–4</span><button type="button" class="hub-close" aria-label="关闭">×</button></div>` +
+      `<div class="hub-head-right"><button type="button" class="hub-close" aria-label="关闭">×</button></div>` +
       `</header>` +
       `<div class="hub-body">` +
       `<aside class="hub-rail" aria-label="音乐平台列表"></aside>` +

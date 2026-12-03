@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
   },
   loadStudioPrefs: () => ipcRenderer.invoke("prefs:load-studio"),
   saveStudioPrefs: (data) => ipcRenderer.invoke("prefs:save-studio", data),
+  readClipboardText: () => ipcRenderer.invoke("clipboard:read-text"),
+  writeClipboardText: (text) => ipcRenderer.invoke("clipboard:write-text", String(text ?? "")),
   getAppMeta: () => ipcRenderer.invoke("updater:get-meta"),
   openExternal: (url) => ipcRenderer.invoke("app:open-external", String(url || "")),
   checkForUpdates: (opts) => ipcRenderer.invoke("updater:check", opts || {}),

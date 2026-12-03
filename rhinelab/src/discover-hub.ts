@@ -39,6 +39,17 @@ import {
   type MusicPlatform,
 } from "./providers";
 
+export interface DiscoverPlaylistContext {
+  platform: MusicPlatform;
+  id: string;
+  numericId?: number;
+  listid?: string;
+  dirid?: number;
+  name: string;
+  owned: boolean;
+  isLikedList?: boolean;
+}
+
 export interface DiscoverHubCallbacks {
   getPrimaryPlatform?: () => MusicPlatform;
   isPlatformLoggedIn?: (plat: MusicPlatform) => boolean;
@@ -50,10 +61,13 @@ export interface DiscoverHubCallbacks {
   isTrackLiked: (id: number) => boolean;
   renderVipBadge?: (track: Track) => string;
   isTrackVisible?: (track: Track) => boolean;
-  onPlayTrack: (track: Track, list: Track[], sourceLabel: string) => void;
-  onPlayAll: (tracks: Track[], sourceLabel: string, playlistId?: number) => void;
-  onLoadToWall: (tracks: Track[], sourceLabel: string, playlistId?: number) => void;
+  onPlayTrack: (track: Track, list: Track[], sourceLabel: string, ctx?: DiscoverPlaylistContext | null) => void;
+  onPlayAll: (tracks: Track[], sourceLabel: string, playlistId?: number, ctx?: DiscoverPlaylistContext | null) => void;
+  onLoadToWall: (tracks: Track[], sourceLabel: string, playlistId?: number, ctx?: DiscoverPlaylistContext | null) => void;
   onToggleLike: (track: Track) => void;
+  onRemoveFromPlaylist?: (track: Track, ctx: DiscoverPlaylistContext) => Promise<boolean>;
+  onOpenComments?: (track: Track) => void;
+  onTrackContextMenu?: (ev: MouseEvent, track: Track, ctx?: DiscoverPlaylistContext | null) => void;
   onQueueNext?: (track: Track) => void;
   onPlayTick?: () => void;
   onNotify?: (msg: string) => void;
@@ -70,12 +84,16 @@ export interface DiscoverHubController {
   prefetch(force?: boolean): void;
   refreshUserPlaylists(force?: boolean): void;
   refreshPlayingState(): void;
+  prunePlaylistTrack(trackId: number, ctx?: DiscoverPlaylistContext | null): void;
   dispose(): void;
 }
 
 type HubPlaylist = DiscoverPlaylist & {
   rawId?: string;
   listid?: string;
+  dirid?: number;
+  owned?: boolean;
+  isLikedList?: boolean;
   platform?: MusicPlatform;
   isUserPlaylist?: boolean;
 };
@@ -86,6 +104,9 @@ type ActiveDeck = {
   playlistId?: number;
   rawId?: string;
   listid?: string;
+  dirid?: number;
+  owned?: boolean;
+  isLikedList?: boolean;
   isUserPlaylist?: boolean;
   kind?: "playlist" | "toplist";
   platform?: MusicPlatform;
@@ -236,16 +257,15 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     `<div class="dh-ambient" aria-hidden="true"></div>` +
     `<div class="dh-watermark" id="dh-watermark" aria-hidden="true">SOUND ATLAS</div>` +
     `<aside class="dh-stage" id="dh-stage">` +
-      `<div class="dh-stage-kicker"><i></i><span id="dh-stage-kicker-text">TURNTABLE DECK · 实时试听展台</span></div>` +
       `<div class="dh-vinyl-hero">` +
-        `<div class="dh-sleeve-wrap" id="dh-sleeve-wrap" title="点击立即播放整张专辑">` +
+        `<div class="dh-sleeve-wrap" id="dh-sleeve-wrap" title="播放整张专辑">` +
           `<div class="dh-vinyl-disc" aria-hidden="true">${VINYL_SVG}</div>` +
           `<div class="dh-sleeve"><img id="dh-stage-cover" alt="" /></div>` +
         `</div>` +
         `<div class="dh-stage-meta">` +
           `<span class="dh-stage-tag" id="dh-stage-tag">PLAYLIST</span>` +
-          `<h2 class="dh-stage-title" id="dh-stage-title">正在装填歌单档案…</h2>` +
-          `<p class="dh-stage-desc" id="dh-stage-desc">点击右侧我的歌单、雷达、精选歌单或排行榜，立即在此展开完整曲目与黑胶试听。</p>` +
+          `<h2 class="dh-stage-title" id="dh-stage-title">正在载入…</h2>` +
+          `<p class="dh-stage-desc" id="dh-stage-desc" hidden></p>` +
           `<div class="dh-stage-actions">` +
             `<button type="button" class="dh-btn-primary" id="dh-play-all">▶ 整张开播</button>` +
           `</div>` +
@@ -303,41 +323,41 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       `<div class="dh-wall-scroll" id="dh-wall-scroll">` +
         `<section class="dh-section" id="dh-sec-zine">` +
           `<div class="dh-sec-head">` +
-            `<div class="dh-sec-title-wrap"><span class="dh-sec-idx" aria-hidden="true">01</span><h3 class="dh-sec-title">精选画报歌单</h3><span class="dh-sec-sub">CURATED ZINE</span></div>` +
+            `<div class="dh-sec-title-wrap"><h3 class="dh-sec-title">精选画报歌单</h3></div>` +
             `<button type="button" class="dh-sec-action" id="dh-refresh-all">↻ 刷新全馆</button>` +
           `</div>` +
-          `<div class="dh-zine-grid" id="dh-zine-grid"><div class="dh-empty">正在编排杂志歌单…</div></div>` +
+          `<div class="dh-zine-grid" id="dh-zine-grid"><div class="dh-empty">正在载入…</div></div>` +
         `</section>` +
         `<section class="dh-section" id="dh-sec-radar">` +
           `<div class="dh-sec-head">` +
-            `<div class="dh-sec-title-wrap"><span class="dh-sec-idx" aria-hidden="true">02</span><h3 class="dh-sec-title">雷达唱片架</h3><span class="dh-sec-sub">RADAR SHELF</span></div>` +
+            `<div class="dh-sec-title-wrap"><h3 class="dh-sec-title">雷达唱片架</h3></div>` +
           `</div>` +
-          `<div class="dh-radar-shelf" id="dh-radar-shelf"><div class="dh-empty">正在扫描雷达频段…</div></div>` +
+          `<div class="dh-radar-shelf" id="dh-radar-shelf"><div class="dh-empty">正在载入…</div></div>` +
         `</section>` +
         `<section class="dh-section" id="dh-sec-mine">` +
           `<div class="dh-sec-head">` +
-            `<div class="dh-sec-title-wrap"><span class="dh-sec-idx" aria-hidden="true">03</span><h3 class="dh-sec-title">我的歌单</h3><span class="dh-sec-sub">PERSONAL CRATE</span></div>` +
+            `<div class="dh-sec-title-wrap"><h3 class="dh-sec-title">我的歌单</h3></div>` +
             `<div class="dh-sec-controls">` +
               `<div class="dh-mine-filters" id="dh-mine-filters" hidden></div>` +
               `<button type="button" class="dh-sec-action" id="dh-mine-refresh">↻ 刷新</button>` +
             `</div>` +
           `</div>` +
-          `<div class="dh-mine-grid" id="dh-mine-grid"><div class="dh-empty">正在读取你的歌单…</div></div>` +
+          `<div class="dh-mine-grid" id="dh-mine-grid"><div class="dh-empty">正在载入…</div></div>` +
         `</section>` +
         `<section class="dh-section" id="dh-sec-echo">` +
           `<div class="dh-sec-head">` +
-            `<div class="dh-sec-title-wrap"><span class="dh-sec-idx" aria-hidden="true">04</span><h3 class="dh-sec-title">因你喜欢 · 顺藤摸瓜</h3><span class="dh-sec-sub">TASTE ECHO</span></div>` +
-            `<button type="button" class="dh-sec-action" id="dh-echo-shuffle">↻ 换一批灵感</button>` +
+            `<div class="dh-sec-title-wrap"><h3 class="dh-sec-title">因你喜欢</h3></div>` +
+            `<button type="button" class="dh-sec-action" id="dh-echo-shuffle">↻ 换一批</button>` +
           `</div>` +
           `<div class="dh-seed-strip" id="dh-seed-strip"></div>` +
-          `<div class="dh-echo-grid" id="dh-echo-grid"><div class="dh-empty">正在读取你的红心曲库基因…</div></div>` +
+          `<div class="dh-echo-grid" id="dh-echo-grid"><div class="dh-empty">正在载入…</div></div>` +
         `</section>` +
         `<section class="dh-section" id="dh-sec-charts">` +
           `<div class="dh-sec-head">` +
-            `<div class="dh-sec-title-wrap"><span class="dh-sec-idx" aria-hidden="true">05</span><h3 class="dh-sec-title">官方排行榜单</h3><span class="dh-sec-sub">CHARTS INDEX</span></div>` +
+            `<div class="dh-sec-title-wrap"><h3 class="dh-sec-title">官方排行榜单</h3></div>` +
           `</div>` +
-          `<div class="dh-chart-ribbons" id="dh-chart-ribbons"><div class="dh-empty">正在同步官方风向标…</div></div>` +
-          `<div class="dh-typo-label">GLOBAL &amp; GENRE INDEX · 全球与风格分榜</div>` +
+          `<div class="dh-chart-ribbons" id="dh-chart-ribbons"><div class="dh-empty">正在载入…</div></div>` +
+          `<div class="dh-typo-label">全球与风格分榜</div>` +
           `<div class="dh-typo-wall" id="dh-typo-wall"></div>` +
         `</section>` +
       `</div>` +
@@ -476,8 +496,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
             : t.fee === 4
               ? `<span class="vip-tag vip-tag--pill">付费</span>`
               : "";
+        const canRemove = Boolean(activeDeck.owned && activeDeck.isUserPlaylist && cb.onRemoveFromPlaylist);
         return (
-          `<div class="dh-track-row${isPlay ? " is-playing" : ""}" data-deck-track="${t.id}"${art ? ` data-accent-cover="${esc(art)}"` : ""}>` +
+          `<div class="dh-track-row${isPlay ? " is-playing" : ""}${canRemove ? " has-remove" : ""}" data-deck-track="${t.id}"${art ? ` data-accent-cover="${esc(art)}"` : ""}>` +
             `<span class="dh-track-num">${String(idx + 1).padStart(2, "0")}</span>` +
             `<span class="dh-track-art">${art ? `<img src="${esc(art)}" alt="" loading="${idx < 8 ? "eager" : "lazy"}" decoding="async" />` : ""}</span>` +
             `<span class="dh-track-info">` +
@@ -486,6 +507,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
             `</span>` +
             `<span class="dh-track-ops">` +
               `<button type="button" class="dh-mini-op${liked ? " is-liked" : ""}" data-dh-like="${t.id}" title="${liked ? "取消收藏" : "红心收藏"}">${liked ? "♥" : "♡"}</button>` +
+              (canRemove
+                ? `<button type="button" class="dh-mini-op is-remove" data-dh-remove="${t.id}" title="${activeDeck.isLikedList ? "移出我喜欢的音乐" : "从歌单移出（同步云端）"}" aria-label="从歌单移出">×</button>`
+                : "") +
               `<span class="dh-track-dur">${fmtDur(t.duration)}</span>` +
             `</span>` +
           `</div>`
@@ -498,7 +522,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   function renderStageHeader() {
     stageTagEl.textContent = activeDeck.tag;
     stageTitleEl.textContent = activeDeck.title;
-    stageDescEl.textContent = activeDeck.desc || "左栏黑胶展台实时预览 · 单击任意曲目即刻试听，或整张开播。";
+    const descTxt = (activeDeck.desc || "").trim();
+    stageDescEl.textContent = descTxt;
+    stageDescEl.hidden = !descTxt;
     watermarkEl.textContent = activeDeck.tag.replace(/[^A-Z0-9\s]/gi, "").trim() || "SOUND ATLAS";
     const coverSrc = thumb(activeDeck.cover || activeDeck.tracks[0]?.cover, COVER_SIZES.stageHero);
     if (coverSrc) {
@@ -518,6 +544,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     playlistId: number;
     rawId?: string;
     listid?: string;
+    dirid?: number;
+    owned?: boolean;
+    isLikedList?: boolean;
     isUserPlaylist?: boolean;
     kind?: "playlist" | "toplist";
     platform?: MusicPlatform;
@@ -812,10 +841,12 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
           const uid = await currentUserId();
           if (uid) list = await fetchUserPlaylists(uid, 40);
         }
-        next = list.map((p) => ({
+        next = list.map((p, idx) => ({
           id: p.id,
           platform: "netease" as const,
           isUserPlaylist: true,
+          owned: !p.subscribed,
+          isLikedList: !p.subscribed && (idx === 0 || /喜欢的音乐/.test(p.name)),
           name: p.name,
           cover: p.cover,
           trackCount: p.trackCount,
@@ -828,12 +859,14 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
           id: hashStringId(p.globalCollectionId || p.listid || p.name),
           rawId: p.globalCollectionId,
           listid: p.listid,
+          owned: Boolean(p.owned),
+          isLikedList: Boolean(p.isLikedList),
           platform: "kugou" as const,
           isUserPlaylist: true,
           name: p.name,
           cover: p.cover,
           trackCount: p.count,
-          tag: "酷狗歌单",
+          tag: p.owned ? "自建" : "酷狗歌单",
           desc: `${p.count} 首 · 酷狗云歌单`,
         }));
       } else if (plat === "qq") {
@@ -841,12 +874,15 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         next = list.map((p) => ({
           id: hashStringId(p.id),
           rawId: p.id,
+          dirid: p.dirid,
+          owned: Boolean(p.owned),
+          isLikedList: Boolean(p.isLikedList),
           platform: "qq" as const,
           isUserPlaylist: true,
           name: p.name,
           cover: p.cover,
           trackCount: p.count,
-          tag: p.subtitle || "QQ 歌单",
+          tag: p.owned ? "自建" : "收藏",
           desc: p.count ? `${p.count} 首 · ${p.subtitle || "QQ 音乐歌单"}` : p.subtitle || "QQ 音乐歌单",
         }));
       } else {
@@ -854,12 +890,13 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         next = list.map((p) => ({
           id: hashStringId(p.id),
           rawId: p.id,
+          owned: Boolean(p.owned),
           platform: "spotify" as const,
           isUserPlaylist: true,
           name: p.name,
           cover: p.cover,
           trackCount: p.count,
-          tag: p.subtitle || "Spotify 歌单",
+          tag: p.owned ? "自建" : "收藏",
           desc: p.count ? `${p.count} 首 · ${p.subtitle || "Spotify 歌单"}` : p.subtitle || "Spotify 歌单",
         }));
       }
@@ -885,6 +922,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
           playlistId: m0.id,
           rawId: m0.rawId,
           listid: m0.listid,
+          dirid: m0.dirid,
+          owned: m0.owned,
+          isLikedList: m0.isLikedList,
           isUserPlaylist: true,
           kind: "playlist",
           platform: plat,
@@ -1705,10 +1745,27 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     renderEchoTracks();
   });
 
+  const buildActiveDeckContext = (): DiscoverPlaylistContext | null => {
+    if (!activeDeck.id || activeDeck.kind === "toplist") return null;
+    const plat = activeDeck.platform ?? currentPlatform();
+    const pid = activeDeck.rawId || (activeDeck.playlistId ? String(activeDeck.playlistId) : "");
+    if (!pid) return null;
+    return {
+      platform: plat,
+      id: pid,
+      numericId: activeDeck.playlistId,
+      listid: activeDeck.listid,
+      dirid: activeDeck.dirid,
+      name: activeDeck.title,
+      owned: Boolean(activeDeck.owned && activeDeck.isUserPlaylist),
+      isLikedList: Boolean(activeDeck.isLikedList),
+    };
+  };
+
   const playWholeDeck = () => {
     if (!activeDeck.tracks.length) return;
     cb.onPlayTick?.();
-    cb.onPlayAll(activeDeck.tracks, activeDeck.title, activeDeck.playlistId);
+    cb.onPlayAll(activeDeck.tracks, activeDeck.title, activeDeck.playlistId, buildActiveDeckContext());
     renderStageTracks();
   };
   root.querySelector<HTMLButtonElement>("#dh-play-all")!.addEventListener("click", playWholeDeck);
@@ -1817,6 +1874,9 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       playlistId: pl.id,
       rawId: pl.rawId,
       listid: pl.listid,
+      dirid: pl.dirid,
+      owned: pl.owned,
+      isLikedList: pl.isLikedList,
       isUserPlaylist: true,
       platform: pl.platform ?? currentPlatform(),
       kind: "playlist",
@@ -1828,7 +1888,7 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     if (autoPlay) {
       void p.then(() => {
         if (activeDeck.id === deckId && activeDeck.tracks.length) {
-          cb.onPlayAll(activeDeck.tracks, activeDeck.title, pl.id);
+          cb.onPlayAll(activeDeck.tracks, activeDeck.title, pl.id, buildActiveDeckContext());
           renderStageTracks();
         }
       });
@@ -2005,8 +2065,39 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   chartRibbonsEl.addEventListener("click", onChartClick);
   typoWallEl.addEventListener("click", onChartClick);
 
-  // 左半屏黑胶台曲目列表点击 / 收藏
+  // 左半屏黑胶台曲目列表点击 / 收藏 / 移出歌单
   stageTracksEl.addEventListener("click", (e) => {
+    const removeBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-dh-remove]");
+    if (removeBtn) {
+      e.stopPropagation();
+      const id = Number(removeBtn.dataset.dhRemove);
+      const t = activeDeck.tracks.find((item) => item.id === id);
+      const ctx = buildActiveDeckContext();
+      if (t && ctx && ctx.owned && cb.onRemoveFromPlaylist) {
+        removeBtn.disabled = true;
+        void cb.onRemoveFromPlaylist(t, ctx).then((ok) => {
+          if (ok && activeDeck.id) {
+            const rowEl = removeBtn.closest<HTMLElement>(".dh-track-row");
+            const finalize = () => {
+              activeDeck.tracks = activeDeck.tracks.filter((item) => item.id !== id);
+              const plat = activeDeck.platform ?? currentPlatform();
+              const key = `${plat}:${activeDeck.kind ?? "playlist"}:${activeDeck.isUserPlaylist ? `mine:${activeDeck.listid || ""}:` : ""}${activeDeck.rawId || activeDeck.playlistId}`;
+              playlistTracksCache.set(key, activeDeck.tracks.slice());
+              renderStageTracks();
+            };
+            if (rowEl) {
+              rowEl.classList.add("is-removing");
+              window.setTimeout(finalize, 205);
+            } else {
+              finalize();
+            }
+          } else {
+            removeBtn.disabled = false;
+          }
+        });
+      }
+      return;
+    }
     const likeBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-dh-like]");
     if (likeBtn) {
       e.stopPropagation();
@@ -2025,9 +2116,19 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     const t = activeDeck.tracks.find((item) => item.id === id);
     if (!t) return;
     cb.onPlayTick?.();
-    cb.onPlayTrack(t, activeDeck.tracks, activeDeck.title);
+    cb.onPlayTrack(t, activeDeck.tracks, activeDeck.title, buildActiveDeckContext());
     renderStageTracks();
     renderEchoTracks();
+  });
+
+  stageTracksEl.addEventListener("contextmenu", (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-deck-track]");
+    if (!row || !cb.onTrackContextMenu) return;
+    const id = Number(row.dataset.deckTrack);
+    const t = activeDeck.tracks.find((item) => item.id === id);
+    if (!t) return;
+    e.preventDefault();
+    cb.onTrackContextMenu(e, t, buildActiveDeckContext());
   });
 
   const controller: DiscoverHubController = {
@@ -2097,6 +2198,37 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       if (!openState) return;
       renderStageTracks();
       renderEchoTracks();
+    },
+    prunePlaylistTrack(trackId: number, ctx?: DiscoverPlaylistContext | null) {
+      for (const [key, list] of playlistTracksCache.entries()) {
+        if (!list.some((item) => item.id === trackId)) continue;
+        if (ctx) {
+          const matchesPlat = key.startsWith(`${ctx.platform}:`);
+          const matchesId =
+            (ctx.id && key.includes(String(ctx.id))) ||
+            (ctx.numericId && key.includes(String(ctx.numericId))) ||
+            (ctx.listid && key.includes(String(ctx.listid))) ||
+            Boolean(ctx.isLikedList);
+          if (!matchesPlat || !matchesId) continue;
+        }
+        playlistTracksCache.set(
+          key,
+          list.filter((item) => item.id !== trackId),
+        );
+      }
+      if (activeDeck.tracks.some((item) => item.id === trackId)) {
+        const deckMatches =
+          !ctx ||
+          (activeDeck.platform === ctx.platform &&
+            (String(activeDeck.rawId ?? activeDeck.playlistId ?? "") === String(ctx.id) ||
+              (ctx.numericId && activeDeck.playlistId === ctx.numericId) ||
+              (ctx.listid && activeDeck.listid === ctx.listid) ||
+              Boolean(ctx.isLikedList && activeDeck.isLikedList)));
+        if (deckMatches) {
+          activeDeck.tracks = activeDeck.tracks.filter((item) => item.id !== trackId);
+          if (openState) renderStageTracks();
+        }
+      }
     },
     dispose() {
       clearWarmedImages();

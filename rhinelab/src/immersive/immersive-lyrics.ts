@@ -512,6 +512,7 @@ export interface ImmersiveLyricsHooks {
   onOffsetChange?: (songId: number, offsetSec: number) => void;
   onManualLyricsApplied?: (songId: number, lines: Lrc[], label: string) => void;
   onManualLyricsReset?: (songId: number) => void;
+  onOpenComments?: () => void;
 }
 
 export function createImmersiveLyricsController(
@@ -799,6 +800,7 @@ export function createImmersiveLyricsController(
             `<div class="imm-match-list" id="imm-match-list"></div>` +
           `</div>` +
         `</div>` +
+        `<button type="button" class="imm-btn" id="imm-comment-btn" title="查看歌曲评论">乐评</button>` +
         `<button type="button" class="imm-btn imm-sub-btn" id="imm-sub-toggle" aria-pressed="${String(barLyricsEnabled)}" title="显示或隐藏底部播放栏歌词"><i class="imm-btn-dot" aria-hidden="true"></i>字幕</button>` +
         `<button type="button" class="imm-btn imm-studio-trigger" id="imm-studio-trigger" aria-haspopup="dialog" aria-expanded="false" title="打开词幕外观工坊（背景 · 动效 · 字体）">` +
           `<span class="imm-studio-star" aria-hidden="true">✦</span>` +
@@ -963,6 +965,11 @@ export function createImmersiveLyricsController(
   const matchResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-match-reset")!;
   const matchListEl = overlay.querySelector<HTMLElement>("#imm-match-list")!;
   const subToggleBtn = overlay.querySelector<HTMLButtonElement>("#imm-sub-toggle")!;
+  const commentBtn = overlay.querySelector<HTMLButtonElement>("#imm-comment-btn");
+  commentBtn?.addEventListener("click", () => {
+    if (studioOpen) setStudioOpen(false);
+    hooks.onOpenComments?.();
+  });
   const studioTrigger = overlay.querySelector<HTMLButtonElement>("#imm-studio-trigger")!;
   const studioDrawer = overlay.querySelector<HTMLElement>("#imm-studio-drawer")!;
   const studioCloseBtn = overlay.querySelector<HTMLButtonElement>("#imm-studio-close")!;

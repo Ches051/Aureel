@@ -14,8 +14,12 @@ const RIM_SELECTOR = [
   ".pref-card",
   ".queue-panel.open",
   ".quick-panel.open",
+  ".comment-drawer.is-focused .eg-focus-modal",
+  ".comment-drawer.open .eg-composer-pill",
+  ".comment-drawer.is-lightbox-open .eg-lb-bar",
   ".quick-zoom-rail.open",
   ".playlist-menu",
+  ".track-ctx-menu",
   ".quality-menu",
   ".lyrics-menu",
   ".like-target-pop",
@@ -29,7 +33,7 @@ const RIM_SELECTOR = [
   ".imm-float-unlock-pill",
 ].join(", ");
 
-const ISOLATED_CONTAINER_SELECTOR = ".terminal-modal, .hub-modal, .queue-panel, .quick-panel";
+const ISOLATED_CONTAINER_SELECTOR = ".terminal-modal, .hub-modal, .queue-panel, .quick-panel, .eg-focus-modal";
 
 const PROXIMITY_PX = 48;
 /** 大型弹窗内部距四条边框超过该距离时，1px 边框径向光晕已完全透明，静默熄灭以避免无用写入 */

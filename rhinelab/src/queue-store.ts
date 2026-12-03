@@ -28,6 +28,7 @@ export type QueueOp<T extends QueueTrack> =
   | { type: "insertNext"; track: T }
   | { type: "moveToNext"; id: number }
   | { type: "remove"; id: number }
+  | { type: "insertAt"; track: T; index: number }
   | { type: "append"; tracks: T[] };
 
 export const emptyQueueState = <T extends QueueTrack>(): QueueState<T> => ({
@@ -160,6 +161,20 @@ export function reduce<T extends QueueTrack>(
         tracks,
         nowId,
         selectedId,
+        page: clampPage(state.page, tracks.length),
+        version: state.version + 1,
+      };
+    }
+    case "insertAt": {
+      const without = state.tracks.filter((track) => track.id !== op.track.id);
+      const at = Math.max(0, Math.min(without.length, op.index));
+      const tracks = without.slice();
+      tracks.splice(at, 0, op.track);
+      const nowId = state.nowId ?? op.track.id;
+      return {
+        ...state,
+        tracks,
+        nowId,
         page: clampPage(state.page, tracks.length),
         version: state.version + 1,
       };

@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, shell, Menu, Tray, nativeImage, nativeTheme, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, shell, Menu, Tray, nativeImage, nativeTheme, ipcMain, screen, clipboard } = require("electron");
 const http = require("node:http");
 const https = require("node:https");
 const tls = require("node:tls");
@@ -1582,6 +1582,21 @@ ipcMain.handle("win:set-bounds", (_event, bounds) => {
 
 ipcMain.handle("prefs:load-studio", () => readStudioPrefs());
 ipcMain.handle("prefs:save-studio", (_event, data) => writeStudioPrefs(data));
+ipcMain.handle("clipboard:read-text", () => {
+  try {
+    return clipboard.readText() || "";
+  } catch {
+    return "";
+  }
+});
+ipcMain.handle("clipboard:write-text", (_event, text) => {
+  try {
+    clipboard.writeText(String(text ?? ""));
+    return true;
+  } catch {
+    return false;
+  }
+});
 
 // ============================================================================
 // GitHub Releases Native Auto-Updater (Check · Stream Download · SHA-256 · In-Place Upgrade)
