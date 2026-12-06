@@ -7,6 +7,7 @@ export class DocumentDecryption {
   private root: HTMLElement | null = null;
   private covers: Cover[] = [];
   private started: number | null = null;
+  private resetAt = 0;
   private waitUntil = 0;
   private progress = 0;
 
@@ -14,10 +15,18 @@ export class DocumentDecryption {
     this.remove();
     this.root = root;
     this.started = null;
+    const nowSec = performance.now() / 1000;
+    this.resetAt = nowSec;
     // 每次进特写都重新盖一次：等一小会儿让面板开始淡入，再统一揭字
-    this.waitUntil = clear ? 0 : performance.now() / 1000 + 0.18;
+    this.waitUntil = clear ? 0 : nowSec + 0.18;
     this.progress = clear ? 1 : 0;
     this.refresh();
+  }
+
+  forceClear() {
+    this.started = null;
+    this.progress = 1;
+    this.remove();
   }
 
   refresh() {
@@ -74,18 +83,22 @@ export class DocumentDecryption {
 
   update(now: number, _frame: DecryptionFrame, reduced: boolean) {
     if (!this.root || this.progress === 1) return;
-    if (reduced) this.progress = 1;
-    else {
-      // 每次进特写都完整播一遍：等面板露出来（至少 35% 不透明）再开始揭字
+    if (reduced || (this.resetAt > 0 && now - this.resetAt > 2.2)) {
+      this.progress = 1;
+    } else {
+      // 每次进特写都完整播一遍：等面板露出来（至少 35% 不透明）再开始揭字；超 1.25s 强行起步防止卡黑
       if (this.started === null) {
-        if (now < this.waitUntil) {
-          this.paint();
-          return;
-        }
-        const opacity = Number.parseFloat(getComputedStyle(this.root).opacity);
-        if (!Number.isFinite(opacity) || opacity < 0.35) {
-          this.paint();
-          return;
+        const waitedTooLong = this.resetAt > 0 && now - this.resetAt > 1.25;
+        if (!waitedTooLong) {
+          if (now < this.waitUntil) {
+            this.paint();
+            return;
+          }
+          const opacity = Number.parseFloat(getComputedStyle(this.root).opacity);
+          if (!Number.isFinite(opacity) || opacity < 0.35) {
+            this.paint();
+            return;
+          }
         }
         this.started = now;
       }

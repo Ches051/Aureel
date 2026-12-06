@@ -4,7 +4,7 @@
   .hover-label, .toast, #player-bar, .pb-icon, .pb-text-btn, .pb-play,
   .solid-button, .detail-lyrics .lyric-item, .detail-lyrics .lyric-orig, .detail-lyrics .lyric-trans,
   .file-title #selected-name, .archive-callout .eyebrow, .archive-callout .file-summary,
-  .archive-callout .file-summary > span, #selected-title,
+  .archive-callout .file-summary > span, #archive-category, #selected-title,
   .theme-choices button, .system-nav, .system-footer, .brand, .powered
 ) {
   transition:
@@ -409,8 +409,8 @@
 [data-dark-surface="true"] .file-title #selected-name {
   text-shadow: 0 2px 16px rgba(4, 7, 9, 0.88), 0 1px 2px rgba(4, 7, 9, 0.82);
 }
-[data-dark-surface="true"] :is(.archive-callout .eyebrow, .archive-callout .file-summary, .archive-callout .file-summary > span, #selected-title) {
-  color: rgba(232, 236, 228, 0.86);
+[data-dark-surface="true"] :is(.archive-callout .eyebrow, .archive-callout .file-summary, .archive-callout .file-summary > span, #archive-category, #selected-title) {
+  color: rgba(232, 236, 228, 0.88);
   text-shadow: 0 1px 10px rgba(4, 7, 9, 0.9), 0 1px 2px rgba(4, 7, 9, 0.88);
 }
 [data-dark-surface="true"] :is(.archive-callout .read-file, .object-caption) {
@@ -563,8 +563,7 @@
 [data-dark-surface="true"] .source-nav-indicator {
   background: var(--theme-accent);
 }
-[data-dark-surface="true"] .sheen-surface::after,
-[data-dark-surface="true"] .pref-card::after {
+[data-dark-surface="true"] .sheen-surface::after {
   background: radial-gradient(
     200px circle at var(--sheen-x, 50%) var(--sheen-y, 50%),
     rgba(255, 255, 255, 0.085) 0%,

@@ -28,11 +28,11 @@ export const qualityPresets = {
     pixelRatio: 1.5,
     antialias: "off",
     shadows: 2048,
-    aoSamples: 32,
+    aoSamples: 16,
     aoResolution: 1,
     depthOfField: 100,
-    transmission: 1,
-    anisotropy: 16,
+    transmission: 0.5,
+    anisotropy: 8,
   },
   high: {
     scale: 125,
@@ -78,6 +78,18 @@ const range = (
     ? Math.min(max, Math.max(min, Math.round(value / step) * step))
     : fallback;
 
+const legacyOriginal: RenderQuality = {
+  scale: 100,
+  pixelRatio: 1.5,
+  antialias: "off",
+  shadows: 2048,
+  aoSamples: 32,
+  aoResolution: 1,
+  depthOfField: 100,
+  transmission: 1,
+  anisotropy: 16,
+};
+
 export function normalizeQuality(
   value: unknown,
   legacyHigh = true,
@@ -91,7 +103,7 @@ export function normalizeQuality(
   const fallback = legacyHigh
     ? base
     : { ...base, pixelRatio: 1, aoSamples: 0, depthOfField: 0 };
-  return {
+  const normalized: RenderQuality = {
     scale: range(v.scale, 50, 200, 5, fallback.scale),
     pixelRatio: member(v.pixelRatio, [1, 1.5, 2, 3], fallback.pixelRatio),
     antialias: member(
@@ -110,6 +122,14 @@ export function normalizeQuality(
     ),
     anisotropy: member(v.anisotropy, [1, 2, 4, 8, 16], fallback.anisotropy),
   };
+  if (
+    Object.entries(legacyOriginal).every(
+      ([field, val]) => normalized[field as keyof RenderQuality] === val,
+    )
+  ) {
+    return { ...qualityPresets.original };
+  }
+  return normalized;
 }
 
 export function matchingPreset(

@@ -56,6 +56,7 @@ function fallbackAvatarForAccount(platform: MusicPlatform, acc: PlatformAccount)
 export interface AccountHubCallbacks {
   isPlaying: () => boolean;
   getNeteaseStats: () => { likedCount: number; playlistCount: number; tierLabel: string };
+  getAccountTierBadge?: (platform: MusicPlatform) => { label: string; kind: "vip" | "free" | "unknown" } | null;
   getLikedCount?: (platform: MusicPlatform) => number | null;
   onPlayTickSound: () => void;
   onSyncNetease: () => Promise<void>;
@@ -246,7 +247,9 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
 
   function paneStateSignature(auth: ReturnType<typeof loadMultiAuth>, plat: MusicPlatform): string {
     const acc = auth.accounts[plat];
-    return `${plat}|${acc.connected ? 1 : 0}|${acc.sessionExpired ? 1 : 0}|${auth.primaryPlatform === plat ? 1 : 0}|${acc.connected ? `${acc.nickname || ""}|${acc.tierLabel || ""}|${acc.playlistCount ?? -1}|${acc.likedCount ?? -1}` : ""}`;
+    const badge = callbacks.getAccountTierBadge?.(plat);
+    const badgeSig = badge ? `${badge.kind}:${badge.label}` : "";
+    return `${plat}|${acc.connected ? 1 : 0}|${acc.sessionExpired ? 1 : 0}|${auth.primaryPlatform === plat ? 1 : 0}|${acc.connected ? `${acc.nickname || ""}|${acc.tierLabel || ""}|${badgeSig}|${acc.playlistCount ?? -1}|${acc.likedCount ?? -1}` : ""}`;
   }
 
   function stopTideTransition() {
@@ -645,11 +648,20 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
           ? String(acc.playlistCount)
           : "—";
     const isExpired = Boolean(acc.sessionExpired);
+    const liveBadge = !isExpired ? callbacks.getAccountTierBadge?.(platform) : null;
     const tierText = isExpired
       ? "登录已过期 · 请重新登录"
-      : platform === "netease"
-        ? neStats?.tierLabel || "网易云账号"
-        : acc.tierLabel || `${meta.shortName}已连接`;
+      : liveBadge?.label ||
+        (platform === "netease"
+          ? neStats?.tierLabel || "网易云账号"
+          : acc.tierLabel || `${meta.shortName}已连接`);
+    const badgeClass = isExpired
+      ? "hub-badge is-expired"
+      : liveBadge?.kind === "vip"
+        ? "hub-badge is-vip"
+        : liveBadge?.kind === "free"
+          ? "hub-badge is-free"
+          : "hub-badge";
     const avatarSrc = fallbackAvatarForAccount(platform, acc);
 
     pane.innerHTML =
@@ -660,7 +672,7 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       `<span class="hub-avatar">${avatarSrc ? `<img alt="" src="${escapeHtml(avatarSrc)}" referrerpolicy="no-referrer" decoding="async"/>` : "♪"}</span>` +
       `<div class="hub-user-meta">` +
       `<strong>${escapeHtml(acc.nickname || `${meta.shortName}账号`)}</strong>` +
-      `<div class="hub-user-badges"><span class="hub-badge">${escapeHtml(tierText)}</span>${isPrimary ? `<span class="hub-primary-chip">当前主音源</span>` : ""}</div>` +
+      `<div class="hub-user-badges"><span class="${badgeClass}">${escapeHtml(tierText)}</span>${isPrimary ? `<span class="hub-primary-chip">当前主音源</span>` : ""}</div>` +
       `</div>` +
       `</div>` +
       `<div class="hub-pass-divider"></div>` +

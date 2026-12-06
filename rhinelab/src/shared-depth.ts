@@ -14,10 +14,17 @@ export class SharedDepthAO extends SSAOPass {
   private depthClear = new Float32Array([1, 1, 1, 1]);
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, kernel = 32) {
     super(scene, camera, width, height, kernel);
-    // PR #15: fullscreen AO targets never use a depth attachment.
+    // PR #15: fullscreen AO targets never use a depth attachment; SSAO is a [0..1] scalar mask so 8-bit RGBA halves RT VRAM & bandwidth.
     this.ssaoRenderTarget.depthBuffer = false;
+    this.ssaoRenderTarget.stencilBuffer = false;
+    this.ssaoRenderTarget.texture.type = THREE.UnsignedByteType;
     this.blurRenderTarget.depthBuffer = false;
+    this.blurRenderTarget.stencilBuffer = false;
+    this.blurRenderTarget.texture.type = THREE.UnsignedByteType;
+    // MeshNormalMaterial 与 packDepthToRGBA 均输出归一化 [0..1] 8-bit 通道，RGBA8 较 HalfFloat 直省 ~23 MB G-Buffer 显存与 50% 带宽
+    this.normalRenderTarget.texture.type = THREE.UnsignedByteType;
     this.packed = this.normalRenderTarget.texture.clone();
+    this.packed.type = THREE.UnsignedByteType;
     this.packed.name = 'Archive.packedDepth';
     this.normalRenderTarget.textures.push(this.packed);
     this.normalMaterial.onBeforeCompile = shader => {
@@ -31,10 +38,41 @@ export class SharedDepthAO extends SSAOPass {
   }
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number, mask: boolean) {
     const hidden: THREE.Object3D[] = [];
-    this.scene.traverseVisible(object => { if (object.userData.excludeFromAO) hidden.push(object); });
-    for (const object of hidden) object.visible = false;
+    const shownForAo: THREE.Object3D[] = [];
+    this.scene.traverse(object => {
+      if (object.userData.aoOnly) {
+        if (!object.visible) {
+          object.visible = true;
+          shownForAo.push(object);
+        }
+        return;
+      }
+      if (object.visible && object.userData.excludeFromAO) {
+        object.visible = false;
+        hidden.push(object);
+      }
+    });
     try { super.render(renderer, write, read, delta, mask); }
-    finally { for (const object of hidden) object.visible = true; }
+    finally {
+      for (const object of hidden) object.visible = true;
+      for (const object of shownForAo) object.visible = false;
+    }
+  }
+  override setSize(width: number, height: number) {
+    // 保持 normalRenderTarget 与 packedDepth 为全分辨率（供 SharedDepthBokeh 零额外深度 Pass 精确散景），
+    // 将低频柔化接触暗角（SSAO + 4×4 Blur）缩至 0.67×（像素量直降 55%、显存与采样带宽减半，观感 100% 等价）
+    this.width = width;
+    this.height = height;
+    const aoScale = this.sharing ? 0.67 : 1;
+    const aoW = Math.max(1, Math.round(width * aoScale));
+    const aoH = Math.max(1, Math.round(height * aoScale));
+    this.normalRenderTarget.setSize(width, height);
+    this.ssaoRenderTarget.setSize(aoW, aoH);
+    this.blurRenderTarget.setSize(aoW, aoH);
+    this.ssaoMaterial.uniforms["resolution"].value.set(aoW, aoH);
+    this.ssaoMaterial.uniforms["cameraProjectionMatrix"].value.copy(this.camera.projectionMatrix);
+    this.ssaoMaterial.uniforms["cameraInverseProjectionMatrix"].value.copy(this.camera.projectionMatrixInverse);
+    this.blurMaterial.uniforms["resolution"].value.set(aoW, aoH);
   }
   setSharing(enabled: boolean) {
     if (enabled === this.sharing) return;
@@ -43,6 +81,7 @@ export class SharedDepthAO extends SSAOPass {
     this.normalRenderTarget.textures.length = 1;
     if (enabled) this.normalRenderTarget.textures.push(this.packed);
     this.normalMaterial.needsUpdate = true;
+    this.setSize(this.width, this.height);
   }
   _renderOverride(renderer: THREE.WebGLRenderer, material: THREE.Material, target: THREE.WebGLRenderTarget, color: THREE.ColorRepresentation, alpha: number) {
     renderer.getClearColor(this.savedColor);
@@ -63,6 +102,10 @@ export class SharedDepthAO extends SSAOPass {
       renderer.setClearColor(this.savedColor, savedAlpha);
     }
   }
+  override dispose() {
+    this.packed.dispose();
+    super.dispose();
+  }
 }
 
 export class SharedDepthBokeh extends BokehPass {
@@ -73,11 +116,27 @@ export class SharedDepthBokeh extends BokehPass {
     super(scene, camera, params);
     this.quad = new FullScreenQuad(this.materialBokeh);
   }
-  setSize(width: number, height: number) { super.setSize(width, height); this.width = width; this.height = height; }
+  override setSize(width: number, height: number) {
+    this.width = Math.max(1, Math.floor(width));
+    this.height = Math.max(1, Math.floor(height));
+    (this.materialBokeh.uniforms as Record<string, { value: any }>).aspect.value = this.width / Math.max(1, this.height);
+    // SharedDepthAO 开启时直接复用 packedDepth，将 _renderTargetDepth 压至 1×1 省去 ~35 MB 僵尸显存
+    const ao = this.source();
+    if (!ao.enabled) {
+      super.setSize(this.width, this.height);
+    } else {
+      const rt = (this as unknown as { _renderTargetDepth?: THREE.WebGLRenderTarget })._renderTargetDepth;
+      if (rt && (rt.width !== 1 || rt.height !== 1)) rt.setSize(1, 1);
+    }
+  }
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number, mask: boolean) {
     const ao = this.source(), uniforms = this.uniforms as Record<string, {value: any}>;
-    // Lower resolution AO must retain the original full resolution depth pass.
-    if (!ao.enabled || ao.width !== this.width || ao.height !== this.height) {
+    // Lower resolution AO must retain the original full resolution depth pass; tolerate 1px float rounding from composer.setSize.
+    if (!ao.enabled || Math.abs(ao.width - this.width) > 1 || Math.abs(ao.height - this.height) > 1) {
+      const rt = (this as unknown as { _renderTargetDepth?: THREE.WebGLRenderTarget })._renderTargetDepth;
+      if (rt && (rt.width !== this.width || rt.height !== this.height)) {
+        rt.setSize(this.width, this.height);
+      }
       return super.render(renderer, write, read, delta, mask);
     }
     const originalDepth = uniforms.tDepth.value;

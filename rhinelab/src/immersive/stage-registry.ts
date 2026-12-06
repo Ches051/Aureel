@@ -6,16 +6,24 @@
 //   - Max 2 live WebGL instances + 45s warm TTL auto-eviction
 // ============================================================================
 
-import {
-  createLyricStage,
-  LYRIC_STAGE_STYLE,
-  type LyricStage,
-  type StageAudioFrame,
-  type StageLine,
-  type StageOptions,
-  type StageTheme,
+import type {
+  LyricStage,
+  StageAudioFrame,
+  StageLine,
+  StageOptions,
+  StageTheme,
 } from "./lyric-stage.js";
 import type { ImmersiveBgMode } from "./studio-prefs";
+
+type StageFactory = (host: HTMLElement, opts: StageOptions) => LyricStage;
+let cachedCineTypeFactory: StageFactory | null = null;
+async function loadCineTypeFactory(): Promise<StageFactory> {
+  if (!cachedCineTypeFactory) {
+    const mod = await import("./lyric-stage.js");
+    cachedCineTypeFactory = mod.createLyricStage;
+  }
+  return cachedCineTypeFactory;
+}
 
 export interface BackdropMeta {
   readonly id: ImmersiveBgMode;
@@ -74,12 +82,12 @@ export interface LyricStageEntry {
 
 export const LYRIC_STAGE_REGISTRY: readonly LyricStageEntry[] = [
   {
-    id: LYRIC_STAGE_STYLE.id,
-    name: LYRIC_STAGE_STYLE.name,
-    enName: LYRIC_STAGE_STYLE.enName,
-    description: LYRIC_STAGE_STYLE.description,
+    id: "cinetype",
+    name: "影院流光",
+    enName: "CineType",
+    description: "电影动态排印 · 丝绸微光与磁吸流光粒子",
     badge: "默认",
-    loader: async () => createLyricStage,
+    loader: loadCineTypeFactory,
   },
 ];
 
@@ -121,7 +129,7 @@ export class StagePoolManager {
   private switchSeq = 0;
   private disposed = false;
   private static readonly MAX_SLOTS = 2;
-  private static readonly WARM_EVICT_MS = 45_000;
+  private static readonly WARM_EVICT_MS = 15_000;
 
   constructor(host: HTMLElement, initialConfig: StagePoolConfig, initialStyleId?: string) {
     this.host = host;
@@ -195,8 +203,8 @@ export class StagePoolManager {
     }, StagePoolManager.WARM_EVICT_MS);
   }
 
-  /** Synchronously mount the default built-in stage on open (0ms cold wait). */
-  ensureActiveMounted(renderT: number, audio: StageAudioFrame): LyricStage {
+  /** Mount the active lyric stage (0ms if cached, else async lazy-loads PixiJS chunk on first open). */
+  ensureActiveMounted(renderT: number, audio: StageAudioFrame): LyricStage | null {
     this.isOpen = true;
     const existing = this.slots.get(this.activeId);
     if (existing) {
@@ -218,11 +226,34 @@ export class StagePoolManager {
       return existing.stage;
     }
 
-    const slot = this.createSlotSync(this.activeId, createLyricStage);
-    slot.el.style.opacity = "1";
-    slot.stage.setLines(this.lines, true);
-    slot.stage.render(renderT, audio);
-    return slot.stage;
+    if (this.activeId === LYRIC_STAGE_REGISTRY[0].id && cachedCineTypeFactory) {
+      const slot = this.createSlotSync(this.activeId, cachedCineTypeFactory);
+      slot.el.style.opacity = "1";
+      slot.stage.setLines(this.lines, true);
+      slot.stage.render(renderT, audio);
+      return slot.stage;
+    }
+
+    const targetId = this.activeId;
+    void this.prewarm(targetId, renderT, audio).then((slot) => {
+      if (!slot || this.disposed || !this.isOpen || this.activeId !== targetId) return;
+      if (slot.evictTimer !== undefined) {
+        window.clearTimeout(slot.evictTimer);
+        slot.evictTimer = undefined;
+      }
+      slot.el.style.opacity = "1";
+      slot.stage.setSize(this.config.width, this.config.height, this.config.dpr);
+      slot.stage.setFontFamily(this.config.fontFamily);
+      slot.stage.setAppearance({
+        transparent: this.config.transparent,
+        theme: this.config.theme,
+        lyricScale: this.config.lyricScale,
+      });
+      slot.stage.setLines(this.lines, true);
+      slot.stage.setPreloadPaused?.(false);
+      slot.stage.render(renderT, audio);
+    });
+    return null;
   }
 
   /** Hover / idle pre-warm for any registered future lyric stage. */

@@ -32,6 +32,23 @@ export function loadRealCassetteGltf(url: string): Promise<GLTF> {
   return promise;
 }
 
+/** 释放 GLB 解析缓存（调用 disposeThreeTree 销毁源场景后必须移除缓存项，否则托盘恢复重挂载会拿到空场景） */
+export function clearRealCassetteGltfCache(url?: string): void {
+  if (url) {
+    cachedGltfPromises.delete(url);
+    return;
+  }
+  cachedGltfPromises.clear();
+  if (sharedPaperBump) {
+    sharedPaperBump.dispose();
+    sharedPaperBump = null;
+  }
+  if (sharedTapeRings) {
+    sharedTapeRings.dispose();
+    sharedTapeRings = null;
+  }
+}
+
 /** Flip glTF top-left V (0=top, 1=bottom) to Three.js CanvasTexture V (1=top, 0=bottom). */
 function flipGeometryUvV(geom: THREE.BufferGeometry): void {
   const uv = geom.getAttribute("uv");

@@ -1,6 +1,6 @@
 "use strict";
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
   minimize: () => ipcRenderer.invoke("win:minimize"),
@@ -12,9 +12,27 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
   getBounds: () => ipcRenderer.invoke("win:get-bounds"),
   setBounds: (bounds) => ipcRenderer.invoke("win:set-bounds", bounds),
   setBoundsFast: (bounds) => ipcRenderer.send("win:set-bounds-fast", bounds),
-  // 主进程原生 DIP 光标追踪缩放：120Hz 同坐标系，零 DPI 漂移与切割感
-  startResize: (dir) => ipcRenderer.send("win:resize-start", String(dir || "")),
-  endResize: () => ipcRenderer.send("win:resize-end"),
+  // 144 FPS 透明流光预览框缩放：悬停预热、指针 rAF 驱动脏矩形 Canvas（0 轮询抖动）、松手单次原子落位
+  prewarmResize: () => ipcRenderer.send("win:resize-prewarm"),
+  startResize: (dir, screenX, screenY) =>
+    ipcRenderer.send("win:resize-start", {
+      dir: String(dir || ""),
+      screenX: Number.isFinite(screenX) ? Math.round(screenX) : undefined,
+      screenY: Number.isFinite(screenY) ? Math.round(screenY) : undefined,
+    }),
+  moveResize: (screenX, screenY) =>
+    ipcRenderer.send("win:resize-move", {
+      screenX: Math.round(screenX),
+      screenY: Math.round(screenY),
+    }),
+  endResize: (cancelled) => ipcRenderer.send("win:resize-end", Boolean(cancelled)),
+  onResizeCommit: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = () => cb();
+    ipcRenderer.on("win:resize-commit", listener);
+    return () => ipcRenderer.removeListener("win:resize-commit", listener);
+  },
+  notifyResizeCommitDone: () => ipcRenderer.send("win:resize-commit-done"),
   startDrag: () => ipcRenderer.send("win:drag-start"),
   endDrag: () => ipcRenderer.send("win:drag-end"),
   setDesktopStage: (opts) => ipcRenderer.send("win:desktop-stage", opts),
@@ -39,6 +57,13 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
     return () => ipcRenderer.removeListener("win:corners-refresh", listener);
   },
   setMinimizeToTray: (enabled) => ipcRenderer.send("win:set-minimize-to-tray", Boolean(enabled)),
+  setHibernateOnOcclusion: (enabled) => ipcRenderer.send("win:set-hibernate-on-occlusion", Boolean(enabled)),
+  onOpenAboutUpdate: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = () => cb();
+    ipcRenderer.on("win:open-about-update", listener);
+    return () => ipcRenderer.removeListener("win:open-about-update", listener);
+  },
   toggleDesktopLyrics: (force) => ipcRenderer.invoke("lyrics:toggle", force),
   isDesktopLyricsOpen: () => ipcRenderer.invoke("lyrics:is-open"),
   setDesktopLyricsLocked: (locked) => ipcRenderer.send("lyrics:set-locked", Boolean(locked)),
@@ -83,5 +108,30 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
     const listener = (_event, bg) => cb(Boolean(bg));
     ipcRenderer.on("win:background-mode", listener);
     return () => ipcRenderer.removeListener("win:background-mode", listener);
+  },
+  onPrepareRestore: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = (_event, token) => cb(Number(token) || 0);
+    ipcRenderer.on("win:prepare-restore", listener);
+    return () => ipcRenderer.removeListener("win:prepare-restore", listener);
+  },
+  notifyRestoreReady: (token) => ipcRenderer.send("win:restore-ready", Number(token) || 0),
+  onSystemResume: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = () => cb();
+    ipcRenderer.on("win:system-resume", listener);
+    return () => ipcRenderer.removeListener("win:system-resume", listener);
+  },
+  purgeCaches: () => {
+    try {
+      webFrame.clearCache();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (typeof globalThis.gc === "function") globalThis.gc();
+    } catch {
+      /* ignore */
+    }
   },
 });

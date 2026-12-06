@@ -172,13 +172,11 @@ vec2 opticalHeight(vec2 p, float flow) {
   return vec2(hBase + hBeat, hBeat);
 }
 
-vec3 opticalNormal(vec2 p, float flow) {
-  float eps = 0.005;
-  float hL = opticalHeight(p - vec2(eps, 0.0), flow).x;
+vec3 opticalNormal(vec2 p, float flow, float hC) {
+  float eps = 0.006;
   float hR = opticalHeight(p + vec2(eps, 0.0), flow).x;
-  float hD = opticalHeight(p - vec2(0.0, eps), flow).x;
   float hU = opticalHeight(p + vec2(0.0, eps), flow).x;
-  return normalize(vec3((hL - hR) / (2.0 * eps), (hD - hU) / (2.0 * eps), 1.0));
+  return normalize(vec3((hC - hR) / eps, (hC - hU) / eps, 1.0));
 }
 
 vec4 hexMicroPrism(vec2 fragPx, float cellPx) {
@@ -230,7 +228,7 @@ void main() {
   vec2 hv = opticalHeight(p, flow);
   float h = hv.x;
   float hBeat = hv.y;
-  vec3 Nmacro = opticalNormal(p, flow);
+  vec3 Nmacro = opticalNormal(p, flow, h);
   vec3 V = normalize(vec3(-p * 0.22, 1.0));
 
   float a1 = flow * 0.28 + 0.62;

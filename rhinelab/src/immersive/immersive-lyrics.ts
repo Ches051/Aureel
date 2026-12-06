@@ -109,32 +109,42 @@ const FONT_PRESETS: FontPreset[] = [
 
 type LyricColorSlotKey = keyof LyricColorOverrides;
 
-const LYRIC_COLOR_SLOTS: ReadonlyArray<{ key: LyricColorSlotKey; label: string; hint: string }> = [
-  { key: "ink", label: "主唱歌词", hint: "正文与伴唱主体" },
-  { key: "accent", label: "逐字高光", hint: "演唱聚焦与下划线" },
-  { key: "dim", label: "译文辅色", hint: "译文与退景词" },
-  { key: "watermark", label: "背景巨字", hint: "超大建筑感水印" },
-  { key: "motif", label: "动效图案", hint: "光环·音柱·棱镜碎片" },
+const LYRIC_COLOR_SLOTS: ReadonlyArray<{ key: LyricColorSlotKey; shortLabel: string; label: string; hint: string }> = [
+  { key: "ink", shortLabel: "主字", label: "主唱歌词", hint: "正文与伴唱主体" },
+  { key: "accent", shortLabel: "高光", label: "逐字高光", hint: "演唱聚焦与下划线" },
+  { key: "dim", shortLabel: "辅色", label: "译文辅色", hint: "译文与退景词" },
+  { key: "watermark", shortLabel: "巨字", label: "背景巨字", hint: "超大建筑感水印" },
+  { key: "motif", shortLabel: "图案", label: "动效图案", hint: "光环·音柱·棱镜碎片" },
 ];
 
-const LYRIC_COLOR_PRESETS: ReadonlyArray<{ id: string; name: string; colors: LyricColorOverrides }> = [
-  { id: "cover", name: "跟随封面", colors: {} },
+const LYRIC_COLOR_PRESETS: ReadonlyArray<{
+  id: string;
+  name: string;
+  swatches: [string, string, string];
+  colors: LyricColorOverrides;
+}> = [
+  { id: "cover", name: "跟随封面", swatches: ["#3c5278", "#d6a874", "#7c4d66"], colors: {} },
   {
     id: "goldfilm",
     name: "暖金胶片",
+    swatches: ["#f8f0df", "#f5c27b", "#a89882"],
     colors: { ink: "#f8f0df", accent: "#f5c27b", dim: "#a89882", watermark: "#d9a96c", motif: "#e8b46d" },
   },
   {
     id: "cyber",
     name: "青紫赛博",
+    swatches: ["#eef6ff", "#5ee7ff", "#9b7bff"],
     colors: { ink: "#eef6ff", accent: "#5ee7ff", dim: "#8c93c4", watermark: "#9b7bff", motif: "#4ce2ff" },
   },
   {
     id: "cinnabar",
     name: "朱砂墨韵",
+    swatches: ["#1b1714", "#c43e2f", "#b84536"],
     colors: { ink: "#1b1714", accent: "#c43e2f", dim: "#6c5f55", watermark: "#b84536", motif: "#a84434" },
   },
 ];
+
+const IMM_QUICK_SWATCHES = ["#fbf3e4", "#181a1d", "#f5c27b", "#63e2ff", "#ff9bb5", "#c43e2f"] as const;
 
 const LS_OFFSETS = "walnut_imm_offsets_v1";
 const LS_SUBTITLE = "walnut_imm_subtitle_v1";
@@ -501,6 +511,8 @@ export interface ImmersiveLyricsController {
     showTranslation?: boolean;
   }): void;
   render(timeSec: number, audio?: StageAudioFrame): void;
+  /** 托盘深休眠时释放光膜/Pixi 舞台 WebGL 上下文，下次打开沉浸歌词自动重建 */
+  hibernate(): void;
   dispose(): void;
 }
 
@@ -730,28 +742,34 @@ export function createImmersiveLyricsController(
       (window as unknown as { __WALNUT_WINDOW__?: { setDesktopStage?: unknown } }).__WALNUT_WINDOW__?.setDesktopStage,
     );
 
-  const colorPresetsHtml = LYRIC_COLOR_PRESETS.map(
-    (p) =>
+  const colorPresetsHtml = LYRIC_COLOR_PRESETS.map((p) => {
+    const triad =
       p.id === "cover"
-        ? `<button type="button" class="imm-chip-pill imm-color-preset-btn is-cover-preset" data-color-preset="cover" aria-pressed="false">` +
-            `<span data-color-cover-dot style="display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:conic-gradient(from 135deg,#2a3b5c,#7c4d66,#d6a874,#3e6f7a,#2a3b5c);"></span><span>${p.name}</span>` +
-          `</button>`
-        : `<button type="button" class="imm-chip-pill imm-color-preset-btn" data-color-preset="${p.id}" aria-pressed="false">${p.name}</button>`,
-  ).join("");
+        ? `<span class="imm-preset-orb is-cover-orb" data-color-cover-dot></span>`
+        : `<span class="imm-preset-triad" aria-hidden="true">` +
+            p.swatches.map((hex) => `<i style="background:${hex}"></i>`).join("") +
+          `</span>`;
+    return (
+      `<button type="button" class="imm-color-preset-card${p.id === "cover" ? " is-cover-preset" : ""}" data-color-preset="${p.id}" aria-pressed="false">` +
+        triad +
+        `<span class="imm-preset-name">${p.name}</span>` +
+      `</button>`
+    );
+  }).join("");
 
   const colorSlotsHtml = LYRIC_COLOR_SLOTS.map(
     (s) =>
-      `<div class="imm-color-slot" data-color-slot="${s.key}">` +
-        `<label class="imm-color-swatch-wrap" title="点击选择「${s.label}」颜色">` +
-          `<input type="color" class="imm-color-native" data-color-input="${s.key}" value="#f7efe2" aria-label="${s.label}颜色" />` +
-          `<span class="imm-color-dot" data-color-dot="${s.key}"></span>` +
-        `</label>` +
-        `<div class="imm-color-slot-meta">` +
-          `<strong>${s.label}</strong>` +
-          `<small data-color-hex="${s.key}">跟随封面</small>` +
-        `</div>` +
-        `<button type="button" class="imm-color-slot-reset" data-color-reset="${s.key}" title="恢复「${s.label}」为跟随封面" hidden>↺</button>` +
-      `</div>`,
+      `<button type="button" class="imm-color-well" data-color-slot="${s.key}" aria-expanded="false" title="${s.label} · ${s.hint}">` +
+        `<span class="imm-well-orb-wrap">` +
+          `<span class="imm-well-orb" data-color-dot="${s.key}"></span>` +
+          `<i class="imm-well-custom-pip" aria-hidden="true"></i>` +
+        `</span>` +
+        `<span class="imm-well-name">${s.shortLabel}</span>` +
+      `</button>`,
+  ).join("");
+
+  const quickSwatchesHtml = IMM_QUICK_SWATCHES.map(
+    (hex) => `<button type="button" class="imm-hsv-qdot" data-hsv-quick="${hex}" style="background:${hex}" aria-label="快捷颜色 ${hex}"></button>`,
   ).join("");
 
   const optInit = studioPrefs.optical;
@@ -837,11 +855,36 @@ export function createImmersiveLyricsController(
           `</div>` +
           `<div class="imm-color-studio" id="imm-color-studio">` +
             `<div class="imm-st-label-row">` +
-              `<span class="imm-st-label">词幕各部位配色 · COLOR</span>` +
-              `<button type="button" class="imm-st-mini-btn" id="imm-color-reset" title="全部 5 个部位恢复跟随当前封面配色">跟随封面</button>` +
+              `<span class="imm-st-label">歌词色彩 · PALETTE</span>` +
+              `<button type="button" class="imm-st-mini-btn imm-color-restore-btn" id="imm-color-reset" title="全部恢复跟随当前封面配色" hidden>↺ 还原</button>` +
             `</div>` +
             `<div class="imm-color-presets" id="imm-color-presets">${colorPresetsHtml}</div>` +
-            `<div class="imm-color-slot-list" id="imm-color-slots">${colorSlotsHtml}</div>` +
+            `<div class="imm-color-dock" id="imm-color-slots" role="group" aria-label="词幕五部位选色">${colorSlotsHtml}</div>` +
+            `<div class="imm-hsv-drawer" id="imm-hsv-drawer" aria-hidden="true">` +
+              `<div class="imm-hsv-drawer-inner">` +
+                `<div class="imm-hsv-card" id="imm-hsv-card">` +
+                  `<div class="imm-hsv-head">` +
+                    `<span class="imm-hsv-title" id="imm-hsv-title">主唱歌词</span>` +
+                    `<div class="imm-hsv-head-ops">` +
+                      `<button type="button" class="imm-hsv-slot-reset" id="imm-hsv-slot-reset" hidden>↺ 跟随封面</button>` +
+                      `<button type="button" class="imm-hsv-close" id="imm-hsv-close" aria-label="收回调色板">×</button>` +
+                    `</div>` +
+                  `</div>` +
+                  `<div class="imm-hsv-sv" id="imm-hsv-sv">` +
+                    `<canvas class="imm-hsv-sv-canvas" id="imm-hsv-sv-canvas" width="280" height="140"></canvas>` +
+                    `<span class="imm-hsv-sv-knob" id="imm-hsv-sv-knob"></span>` +
+                  `</div>` +
+                  `<div class="imm-hsv-hue" id="imm-hsv-hue">` +
+                    `<span class="imm-hsv-hue-thumb" id="imm-hsv-hue-thumb"></span>` +
+                  `</div>` +
+                  `<div class="imm-hsv-foot">` +
+                    `<span class="imm-hsv-preview" id="imm-hsv-preview"></span>` +
+                    `<input type="text" class="imm-hsv-hex" id="imm-hsv-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="HEX 色值" />` +
+                    `<div class="imm-hsv-quicks" id="imm-hsv-quicks">${quickSwatchesHtml}</div>` +
+                  `</div>` +
+                `</div>` +
+              `</div>` +
+            `</div>` +
           `</div>` +
           `<div class="imm-opt-panel" id="imm-opt-panel">` +
             `<div class="imm-opt-shape-seg" id="imm-opt-shape-seg" role="group" aria-label="镀膜流态">` +
@@ -983,6 +1026,121 @@ export function createImmersiveLyricsController(
   const colorPresetsEl = overlay.querySelector<HTMLElement>("#imm-color-presets")!;
   const colorSlotsEl = overlay.querySelector<HTMLElement>("#imm-color-slots")!;
   const colorResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-color-reset")!;
+  const hsvDrawerEl = overlay.querySelector<HTMLElement>("#imm-hsv-drawer")!;
+  const hsvTitleEl = overlay.querySelector<HTMLElement>("#imm-hsv-title")!;
+  const hsvSlotResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-hsv-slot-reset")!;
+  const hsvCloseBtn = overlay.querySelector<HTMLButtonElement>("#imm-hsv-close")!;
+  const hsvSvBoxEl = overlay.querySelector<HTMLElement>("#imm-hsv-sv")!;
+  const hsvSvCanvas = overlay.querySelector<HTMLCanvasElement>("#imm-hsv-sv-canvas")!;
+  const hsvSvCtx = hsvSvCanvas.getContext("2d");
+  const hsvSvKnobEl = overlay.querySelector<HTMLElement>("#imm-hsv-sv-knob")!;
+  const hsvHueBarEl = overlay.querySelector<HTMLElement>("#imm-hsv-hue")!;
+  const hsvHueThumbEl = overlay.querySelector<HTMLElement>("#imm-hsv-hue-thumb")!;
+  const hsvPreviewEl = overlay.querySelector<HTMLElement>("#imm-hsv-preview")!;
+  const hsvHexInput = overlay.querySelector<HTMLInputElement>("#imm-hsv-hex")!;
+  const hsvQuicksEl = overlay.querySelector<HTMLElement>("#imm-hsv-quicks")!;
+  let activeColorSlot: LyricColorSlotKey | null = null;
+  let activeSlotHsv = { h: 36, s: 0.35, v: 0.96 };
+  const resolvedSlotHexMap: Record<LyricColorSlotKey, string> = {
+    ink: "#f8f0df",
+    accent: "#f5c27b",
+    dim: "#a89882",
+    watermark: "#d9a96c",
+    motif: "#e8b46d",
+  };
+
+  function immHexToRgb(hex: string): [number, number, number] | null {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function immRgbToHex(r: number, g: number, b: number): string {
+    return "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  }
+  function immRgbToHsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+    let h = 0;
+    if (d > 1e-6) {
+      if (max === rn) h = ((gn - bn) / d) % 6;
+      else if (max === gn) h = (bn - rn) / d + 2;
+      else h = (rn - gn) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h, s: max <= 1e-6 ? 0 : d / max, v: max };
+  }
+  function immHsvToRgb(h: number, s: number, v: number): [number, number, number] {
+    const hh = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = v - c;
+    let rn = 0, gn = 0, bn = 0;
+    if (hh < 60) { rn = c; gn = x; }
+    else if (hh < 120) { rn = x; gn = c; }
+    else if (hh < 180) { gn = c; bn = x; }
+    else if (hh < 240) { gn = x; bn = c; }
+    else if (hh < 300) { rn = x; bn = c; }
+    else { rn = c; bn = x; }
+    return [Math.round((rn + m) * 255), Math.round((gn + m) * 255), Math.round((bn + m) * 255)];
+  }
+  function paintImmHsvPicker() {
+    if (!activeColorSlot) return;
+    const slotMeta = LYRIC_COLOR_SLOTS.find((s) => s.key === activeColorSlot);
+    const customHex = studioPrefs.lyricColors[activeColorSlot];
+    const hex = resolvedSlotHexMap[activeColorSlot] || "#f8f0df";
+    if (slotMeta) hsvTitleEl.textContent = slotMeta.label;
+    hsvSlotResetBtn.hidden = !customHex;
+    if (hsvSvCtx) {
+      const w = hsvSvCanvas.width;
+      const h = hsvSvCanvas.height;
+      const [hr, hg, hb] = immHsvToRgb(activeSlotHsv.h, 1, 1);
+      hsvSvCtx.fillStyle = `rgb(${hr},${hg},${hb})`;
+      hsvSvCtx.fillRect(0, 0, w, h);
+      const gw = hsvSvCtx.createLinearGradient(0, 0, w, 0);
+      gw.addColorStop(0, "rgba(255,255,255,1)");
+      gw.addColorStop(1, "rgba(255,255,255,0)");
+      hsvSvCtx.fillStyle = gw;
+      hsvSvCtx.fillRect(0, 0, w, h);
+      const gb = hsvSvCtx.createLinearGradient(0, 0, 0, h);
+      gb.addColorStop(0, "rgba(0,0,0,0)");
+      gb.addColorStop(1, "rgba(0,0,0,1)");
+      hsvSvCtx.fillStyle = gb;
+      hsvSvCtx.fillRect(0, 0, w, h);
+    }
+    const sClamped = Math.max(0, Math.min(1, activeSlotHsv.s));
+    const vClamped = Math.max(0, Math.min(1, activeSlotHsv.v));
+    hsvSvKnobEl.style.left = `${(sClamped * 100).toFixed(1)}%`;
+    hsvSvKnobEl.style.top = `${((1 - vClamped) * 100).toFixed(1)}%`;
+    hsvSvKnobEl.style.background = hex;
+    const [hr, hg, hb] = immHsvToRgb(activeSlotHsv.h, 1, 1);
+    hsvHueThumbEl.style.left = `${((activeSlotHsv.h / 360) * 100).toFixed(1)}%`;
+    hsvHueThumbEl.style.background = `rgb(${hr},${hg},${hb})`;
+    hsvPreviewEl.style.background = hex;
+    if (document.activeElement !== hsvHexInput) {
+      hsvHexInput.value = hex.toUpperCase();
+    }
+  }
+  function setActiveColorSlot(slot: LyricColorSlotKey | null) {
+    activeColorSlot = slot;
+    const isOpen = slot !== null;
+    hsvDrawerEl.classList.toggle("is-open", isOpen);
+    hsvDrawerEl.setAttribute("aria-hidden", String(!isOpen));
+    colorSlotsEl.querySelectorAll<HTMLButtonElement>("[data-color-slot]").forEach((btn) => {
+      const hit = btn.dataset.colorSlot === slot;
+      btn.classList.toggle("is-editing", hit);
+      btn.setAttribute("aria-expanded", String(hit));
+    });
+    if (slot) {
+      const rgb = immHexToRgb(resolvedSlotHexMap[slot]) ?? [248, 240, 223];
+      const next = immRgbToHsv(rgb[0], rgb[1], rgb[2]);
+      if (next.s > 0.01) activeSlotHsv.h = next.h;
+      activeSlotHsv.s = next.s;
+      activeSlotHsv.v = next.v;
+      paintImmHsvPicker();
+    }
+  }
   const optShapeSegEl = overlay.querySelector<HTMLElement>("#imm-opt-shape-seg")!;
   const optBeatBtn = overlay.querySelector<HTMLButtonElement>("#imm-opt-beat")!;
   const optResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-opt-reset")!;
@@ -1352,12 +1510,12 @@ export function createImmersiveLyricsController(
     const coverBadge = palGridEl.querySelector<HTMLElement>("[data-cover-mode-badge]");
     if (coverBadge) coverBadge.textContent = appLight ? "水彩浅底" : "流光暗底";
 
-    // Sync 5-slot Lyric & Motif Color Customizer UI with resolved live cover-following colors
+    // Sync 5-Channel Compact Swatch Dock & inline bespoke HSV studio with resolved live cover-following colors
     const smartBase = buildSmartStageTheme(isLightSurfaceNow());
     const ov = studioPrefs.lyricColors;
     const hasAnyCustomColor = LYRIC_COLOR_SLOTS.some((s) => Boolean(ov[s.key]));
+    colorResetBtn.hidden = !hasAnyCustomColor;
     colorResetBtn.classList.toggle("is-active", hasAnyCustomColor);
-    colorResetBtn.disabled = !hasAnyCustomColor;
 
     colorPresetsEl.querySelectorAll<HTMLButtonElement>("[data-color-preset]").forEach((btn) => {
       const pid = btn.dataset.colorPreset || "";
@@ -1384,19 +1542,17 @@ export function createImmersiveLyricsController(
                 ? (smartBase.motif ?? smartBase.accent)
                 : smartBase.accent);
       const safeHex = /^#[0-9a-fA-F]{6}$/.test(resolvedHex) ? resolvedHex.toLowerCase() : "#d8d2c8";
-      const row = colorSlotsEl.querySelector<HTMLElement>(`[data-color-slot="${slot.key}"]`);
-      const input = colorSlotsEl.querySelector<HTMLInputElement>(`[data-color-input="${slot.key}"]`);
+      resolvedSlotHexMap[slot.key] = safeHex;
+      const well = colorSlotsEl.querySelector<HTMLButtonElement>(`[data-color-slot="${slot.key}"]`);
       const dot = colorSlotsEl.querySelector<HTMLElement>(`[data-color-dot="${slot.key}"]`);
-      const hexEl = colorSlotsEl.querySelector<HTMLElement>(`[data-color-hex="${slot.key}"]`);
-      const rstBtn = colorSlotsEl.querySelector<HTMLButtonElement>(`[data-color-reset="${slot.key}"]`);
-      if (row) {
-        row.classList.toggle("is-custom", Boolean(customHex));
-        row.title = customHex ? `${slot.label} · 自定义 ${safeHex.toUpperCase()}` : `${slot.label} · 跟随封面 (${safeHex.toUpperCase()})`;
+      if (well) {
+        well.classList.toggle("is-custom", Boolean(customHex));
+        well.title = customHex ? `${slot.label} · ${safeHex.toUpperCase()}` : `${slot.label} · 跟随封面`;
       }
-      if (input && input.value.toLowerCase() !== safeHex) input.value = safeHex;
       if (dot) dot.style.background = safeHex;
-      if (hexEl) hexEl.textContent = customHex ? customHex.toUpperCase() : "跟随封面";
-      if (rstBtn) rstBtn.hidden = !customHex;
+    }
+    if (activeColorSlot) {
+      paintImmHsvPicker();
     }
 
     palGridEl.querySelectorAll<HTMLButtonElement>("[data-opt-palette]").forEach((btn) => {
@@ -2135,8 +2291,9 @@ export function createImmersiveLyricsController(
     else fontPreviewLeaveTimer = window.setTimeout(doRevert, 90);
   }
 
-  const STAGE_WARM_TTL_MS = 45_000;
+  const STAGE_WARM_TTL_MS = 15_000;
   let warmDisposeTimer: number | undefined;
+  let opticalLastRenderMs = 0;
   let lastStageTrackKey = "";
   let lastStageRawLinesRef: Lrc[] | null = null;
 
@@ -2437,7 +2594,17 @@ export function createImmersiveLyricsController(
   });
   scaleResetBtn.addEventListener("click", () => applyLyricScale(1.0, true));
 
-  // 5-Channel Per-Element Lyric & Motif Color Customizer (live 60fps drag + single-slot reset + 跟随封面/presets)
+  // 5-Channel Compact Swatch Dock + Inline Bespoke 2D HSV Studio (60fps live stage tint, zero native OS color dialog)
+  function commitActiveSlotHex(hex: string, persistNow: boolean) {
+    if (!activeColorSlot || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+    const norm = hex.toLowerCase();
+    studioPrefs.lyricColors[activeColorSlot] = norm;
+    resolvedSlotHexMap[activeColorSlot] = norm;
+    persistStudioPrefs(studioPrefs, persistNow);
+    syncStudioUiFromPrefs();
+    if (openState) applyStageAppearanceInPlace(false, persistNow ? 220 : false);
+  }
+
   colorPresetsEl.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-color-preset]");
     const pid = btn?.dataset.colorPreset;
@@ -2447,6 +2614,7 @@ export function createImmersiveLyricsController(
     studioPrefs.lyricColors = { ...preset.colors };
     persistStudioPrefs(studioPrefs, true);
     syncStudioUiFromPrefs();
+    if (activeColorSlot) setActiveColorSlot(activeColorSlot);
     if (openState) applyStageAppearanceInPlace(false, 480);
   });
 
@@ -2455,33 +2623,99 @@ export function createImmersiveLyricsController(
     studioPrefs.lyricColors = {};
     persistStudioPrefs(studioPrefs, true);
     syncStudioUiFromPrefs();
+    if (activeColorSlot) setActiveColorSlot(activeColorSlot);
     if (openState) applyStageAppearanceInPlace(false, 480);
-  });
-
-  colorSlotsEl.querySelectorAll<HTMLInputElement>("input[data-color-input]").forEach((input) => {
-    const key = input.dataset.colorInput as LyricColorSlotKey;
-    input.addEventListener("input", () => {
-      const hex = input.value.trim().toLowerCase();
-      if (!/^#[0-9a-f]{6}$/.test(hex)) return;
-      studioPrefs.lyricColors[key] = hex;
-      persistStudioPrefs(studioPrefs, false);
-      syncStudioUiFromPrefs();
-      if (openState) applyStageAppearanceInPlace(false, false);
-    });
-    input.addEventListener("change", () => {
-      persistStudioPrefs(studioPrefs, true);
-    });
   });
 
   colorSlotsEl.addEventListener("click", (e) => {
-    const rst = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-color-reset]");
-    if (!rst) return;
-    const key = rst.dataset.colorReset as LyricColorSlotKey;
-    if (!studioPrefs.lyricColors[key]) return;
-    delete studioPrefs.lyricColors[key];
+    const well = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-color-slot]");
+    const slotKey = well?.dataset.colorSlot as LyricColorSlotKey | undefined;
+    if (!slotKey) return;
+    setActiveColorSlot(activeColorSlot === slotKey ? null : slotKey);
+  });
+
+  hsvCloseBtn.addEventListener("click", () => setActiveColorSlot(null));
+
+  hsvSlotResetBtn.addEventListener("click", () => {
+    if (!activeColorSlot || !studioPrefs.lyricColors[activeColorSlot]) return;
+    delete studioPrefs.lyricColors[activeColorSlot];
     persistStudioPrefs(studioPrefs, true);
     syncStudioUiFromPrefs();
-    if (openState) applyStageAppearanceInPlace(false, 480);
+    setActiveColorSlot(activeColorSlot);
+    if (openState) applyStageAppearanceInPlace(false, 420);
+  });
+
+  const applyImmSvPointer = (e: PointerEvent, persistNow: boolean) => {
+    const r = hsvSvBoxEl.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    activeSlotHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    activeSlotHsv.v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
+    const [cr, cg, cb] = immHsvToRgb(activeSlotHsv.h, activeSlotHsv.s, activeSlotHsv.v);
+    commitActiveSlotHex(immRgbToHex(cr, cg, cb), persistNow);
+  };
+  hsvSvBoxEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !activeColorSlot) return;
+    e.preventDefault();
+    try { hsvSvBoxEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    applyImmSvPointer(e, false);
+  });
+  hsvSvBoxEl.addEventListener("pointermove", (e) => {
+    if (e.buttons !== 1 || !activeColorSlot) return;
+    applyImmSvPointer(e, false);
+  });
+  hsvSvBoxEl.addEventListener("pointerup", () => {
+    if (activeColorSlot) persistStudioPrefs(studioPrefs, true);
+  });
+
+  const applyImmHuePointer = (e: PointerEvent, persistNow: boolean) => {
+    const r = hsvHueBarEl.getBoundingClientRect();
+    if (r.width <= 0) return;
+    activeSlotHsv.h = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 359.5;
+    if (activeSlotHsv.s < 0.08) activeSlotHsv.s = 0.65;
+    if (activeSlotHsv.v < 0.14) activeSlotHsv.v = 0.90;
+    const [cr, cg, cb] = immHsvToRgb(activeSlotHsv.h, activeSlotHsv.s, activeSlotHsv.v);
+    commitActiveSlotHex(immRgbToHex(cr, cg, cb), persistNow);
+  };
+  hsvHueBarEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !activeColorSlot) return;
+    e.preventDefault();
+    try { hsvHueBarEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    applyImmHuePointer(e, false);
+  });
+  hsvHueBarEl.addEventListener("pointermove", (e) => {
+    if (e.buttons !== 1 || !activeColorSlot) return;
+    applyImmHuePointer(e, false);
+  });
+  hsvHueBarEl.addEventListener("pointerup", () => {
+    if (activeColorSlot) persistStudioPrefs(studioPrefs, true);
+  });
+
+  hsvHexInput.addEventListener("input", () => {
+    const raw = hsvHexInput.value.trim();
+    const norm = raw.startsWith("#") ? raw : "#" + raw;
+    if (!/^#[0-9a-f]{6}$/i.test(norm) || !activeColorSlot) return;
+    const rgb = immHexToRgb(norm);
+    if (rgb) {
+      const next = immRgbToHsv(rgb[0], rgb[1], rgb[2]);
+      if (next.s > 0.01) activeSlotHsv.h = next.h;
+      activeSlotHsv.s = next.s;
+      activeSlotHsv.v = next.v;
+    }
+    commitActiveSlotHex(norm, true);
+  });
+
+  hsvQuicksEl.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-hsv-quick]");
+    const hex = btn?.dataset.hsvQuick;
+    if (!hex || !activeColorSlot) return;
+    const rgb = immHexToRgb(hex);
+    if (rgb) {
+      const next = immRgbToHsv(rgb[0], rgb[1], rgb[2]);
+      if (next.s > 0.01) activeSlotHsv.h = next.h;
+      activeSlotHsv.s = next.s;
+      activeSlotHsv.v = next.v;
+    }
+    commitActiveSlotHex(hex, true);
   });
 
   // Tab 3: Film Typography picker — Hover live-tracking particle preview + zero-double-morph commit!
@@ -2886,7 +3120,7 @@ export function createImmersiveLyricsController(
       return barLyricsEnabled;
     },
     prewarm() {
-      prewarmOpticalBackdrop();
+      // 仅预热词幕字体，不在打开沉浸页前提前创建空闲 WebGL2 上下文（节省开机显存与 gpu-process 提交）
       void warmFont(getFontPreset(studioPrefs.fontId));
     },
     openStudio(tab?: StudioTabId) {
@@ -3041,6 +3275,8 @@ export function createImmersiveLyricsController(
       closeCleanupTimer = window.setTimeout(() => {
         if (!openState) {
           overlay.hidden = true;
+          // 淡出完成后立刻缩回光膜缓冲至 1×1，第一时间归还显存而不必苦等 15s TTL
+          opticalBackdrop?.suspend();
         }
         closeCleanupTimer = undefined;
       }, 340);
@@ -3231,20 +3467,25 @@ export function createImmersiveLyricsController(
       if (audio) lastAudio = audio;
 
       if (openState && (effectiveBgMode() === "optical" || nowMs < opticalFadeKeepAliveUntil)) {
-        const dt = stepOpticalDriver(nowMs, lastAudio);
-        const ob = ensureOpticalBackdrop();
-        ob?.render(
-          lastTimeSec,
-          {
-            flowTime: opticalFlowClock,
-            level: lastAudio.level,
-            pulse: opticalBeatSwell,
-            ripples: opticalRipples,
-          },
-          dt,
-        );
+        // 光膜缓慢流丝锁顶 60 FPS，避免 120/144Hz 高刷屏翻倍重绘背景；前景 PixiJS 歌词仍享满帧高刷
+        if (nowMs - opticalLastRenderMs >= 15.2) {
+          opticalLastRenderMs = nowMs;
+          const dt = stepOpticalDriver(nowMs, lastAudio);
+          const ob = ensureOpticalBackdrop();
+          ob?.render(
+            lastTimeSec,
+            {
+              flowTime: opticalFlowClock,
+              level: lastAudio.level,
+              pulse: opticalBeatSwell,
+              ripples: opticalRipples,
+            },
+            dt,
+          );
+        }
       } else {
         opticalLastTickMs = nowMs;
+        opticalLastRenderMs = 0;
       }
 
       if (isUntimedTrack) {
@@ -3262,6 +3503,15 @@ export function createImmersiveLyricsController(
         particleMorph.onLiveFrame(nowMs, stagePool.getActiveCanvas(), getLiveLyricState(t, nowMs));
       }
       updateSubtitleDock(t);
+    },
+    hibernate() {
+      if (openState) return;
+      if (closeCleanupTimer !== undefined) {
+        window.clearTimeout(closeCleanupTimer);
+        closeCleanupTimer = undefined;
+      }
+      particleMorph.cancel();
+      destroyStage();
     },
     dispose() {
       if (closeCleanupTimer !== undefined) {

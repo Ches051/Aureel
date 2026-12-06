@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aureel 歌词调色</title>
+  <style>
+    :root {
+      --dl-sans: "MiSans", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: var(--dl-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 四周预留 18px 透明阴影缓冲边距，确保卡片投影零硬切 */
+    .dl-cp-shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+
+    .dl-color-pop {
+      width: 368px;
+      height: 136px;
+      padding: 10px 12px 11px;
+      border-radius: 15px;
+      background: rgba(15, 19, 26, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      opacity: 0;
+      transform: translate3d(0, 6px, 0) scale(0.975);
+      transition:
+        opacity 145ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 155ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+      cursor: default;
+    }
+
+    body[data-side="below"] .dl-color-pop {
+      transform: translate3d(0, -6px, 0) scale(0.975);
+    }
+
+    .dl-color-pop.is-open {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .dl-cp-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      height: 24px;
+      flex: none;
+    }
+
+    .dl-cp-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .dl-cp-tab {
+      height: 20px;
+      padding: 0 9px 0 6px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: rgba(238, 233, 225, 0.68);
+      font-family: var(--dl-sans);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .dl-cp-tab:hover {
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .dl-cp-tab[aria-selected="true"] {
+      background: rgba(244, 214, 158, 0.20);
+      color: #fff3da;
+      box-shadow: inset 0 0 0 1px rgba(244, 214, 158, 0.36);
+    }
+
+    .dl-cp-tab-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4);
+      flex: none;
+    }
+
+    .dl-cp-ops {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dl-cp-reset {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(242, 236, 226, 0.84);
+      font-family: var(--dl-sans);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .dl-cp-reset:hover {
+      background: rgba(244, 220, 178, 0.18);
+      border-color: rgba(244, 220, 178, 0.42);
+      color: #fff3dc;
+    }
+
+    .dl-cp-close {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(242, 236, 226, 0.78);
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .dl-cp-close svg {
+      width: 11px;
+      height: 11px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dl-cp-close:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+
+    .dl-cp-close:hover svg {
+      transform: rotate(90deg);
+    }
+
+    .dl-cp-body {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .dl-sv-box {
+      position: relative;
+      width: 120px;
+      height: 82px;
+      border-radius: 9px;
+      flex: none;
+      cursor: crosshair;
+    }
+
+    .dl-sv-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 9px;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+    }
+
+    .dl-sv-knob {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(0, 0, 0, 0.32);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      left: 50%;
+      top: 50%;
+      z-index: 2;
+    }
+
+    .dl-cp-right {
+      flex: 1;
+      min-width: 0;
+      height: 82px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .dl-swatches {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .dl-swatch {
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      padding: 0;
+      cursor: pointer;
+      position: relative;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.28), 0 1px 3px rgba(0, 0, 0, 0.35);
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .dl-swatch:hover {
+      transform: scale(1.16);
+      border-color: rgba(255, 255, 255, 0.88);
+    }
+
+    .dl-swatch[aria-pressed="true"] {
+      border-color: #ffffff;
+      transform: scale(1.10);
+      box-shadow: 0 0 0 1.5px rgba(246, 214, 152, 0.88), 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .dl-hue-bar {
+      position: relative;
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff3b30 0%, #ffcc00 17%, #34c759 33%, #00c7be 50%, #007aff 67%, #af52de 83%, #ff2d55 100%);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+      cursor: ew-resize;
+    }
+
+    .dl-hue-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      background: #ff3b30;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.62);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .dl-cp-foot {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dl-cp-preview {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      flex: none;
+      background: #f4c46b;
+    }
+
+    .dl-hex-input {
+      flex: 1;
+      min-width: 0;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(245, 240, 232, 0.95);
+      font-family: Consolas, "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .dl-hex-input:focus {
+      border-color: rgba(244, 210, 152, 0.65);
+      background: rgba(255, 255, 255, 0.11);
+    }
+  </style>
+</head>
+<body data-side="above">
+  <div class="dl-cp-shell">
+    <div class="dl-color-pop" id="dl-color-pop" role="dialog" aria-label="桌面歌词双色配色">
+      <div class="dl-cp-top">
+        <div class="dl-cp-tabs" role="tablist" aria-label="调色通道">
+          <button type="button" class="dl-cp-tab" id="dl-tab-played" role="tab" aria-selected="true" data-slot="played">
+            <span class="dl-cp-tab-dot" id="dl-dot-played"></span>
+            <span>已唱色</span>
+          </button>
+          <button type="button" class="dl-cp-tab" id="dl-tab-unplayed" role="tab" aria-selected="false" data-slot="unplayed">
+            <span class="dl-cp-tab-dot" id="dl-dot-unplayed"></span>
+            <span>未唱色</span>
+          </button>
+        </div>
+        <div class="dl-cp-ops">
+          <button type="button" class="dl-cp-reset" id="dl-cp-reset">默认</button>
+          <button type="button" class="dl-cp-close" id="dl-cp-close" aria-label="关闭调色卡">
+            <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="dl-cp-body">
+        <div class="dl-sv-box" id="dl-sv-box">
+          <canvas class="dl-sv-canvas" id="dl-sv-canvas" width="240" height="164"></canvas>
+          <span class="dl-sv-knob" id="dl-sv-knob"></span>
+        </div>
+        <div class="dl-cp-right">
+          <div class="dl-swatches" id="dl-swatches"></div>
+          <div class="dl-hue-bar" id="dl-hue-bar">
+            <span class="dl-hue-thumb" id="dl-hue-thumb"></span>
+          </div>
+          <div class="dl-cp-foot">
+            <span class="dl-cp-preview" id="dl-cp-preview"></span>
+            <input type="text" class="dl-hex-input" id="dl-hex-input" maxlength="7" spellcheck="false" autocomplete="off" aria-label="HEX 颜色值" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const api = window.__WALNUT_LYRICS_COLOR__;
+    const popEl = document.getElementById("dl-color-pop");
+    const tabPlayedBtn = document.getElementById("dl-tab-played");
+    const tabUnplayedBtn = document.getElementById("dl-tab-unplayed");
+    const dotPlayedEl = document.getElementById("dl-dot-played");
+    const dotUnplayedEl = document.getElementById("dl-dot-unplayed");
+    const cpResetBtn = document.getElementById("dl-cp-reset");
+    const cpCloseBtn = document.getElementById("dl-cp-close");
+    const svBoxEl = document.getElementById("dl-sv-box");
+    const svCanvas = document.getElementById("dl-sv-canvas");
+    const svCtx = svCanvas.getContext("2d");
+    const svKnobEl = document.getElementById("dl-sv-knob");
+    const swatchesEl = document.getElementById("dl-swatches");
+    const hueBarEl = document.getElementById("dl-hue-bar");
+    const hueThumbEl = document.getElementById("dl-hue-thumb");
+    const cpPreviewEl = document.getElementById("dl-cp-preview");
+    const hexInputEl = document.getElementById("dl-hex-input");
+
+    const DEFAULT_BASE_LIGHT = "#ffffff";
+    const DEFAULT_BASE_DARK = "#1b2028";
+    const DEFAULT_PLAYED_LIGHT = "#f4c46b";
+    const DEFAULT_PLAYED_DARK = "#c97b1e";
+
+    const CURATED_SWATCHES = [
+      { hex: "#f4c46b", name: "鎏金琥珀" },
+      { hex: "#2ce09b", name: "薄荷青绿" },
+      { hex: "#58c8ff", name: "海天冰蓝" },
+      { hex: "#ff7ba5", name: "落樱绯粉" },
+      { hex: "#ff8454", name: "日落珊瑚" },
+      { hex: "#b48cff", name: "雾紫霓光" },
+      { hex: "#ffffff", name: "纯净亮白" },
+      { hex: "#1b2028", name: "深墨炭" },
+    ];
+
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    const isValidHex = (hex) => /^#[0-9a-f]{6}$/i.test(String(hex || "").trim());
+    const hexToRgb = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const rgbToHex = (r, g, b) =>
+      "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+    const rgbToHsv = (r, g, b) => {
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+      let h = 0;
+      if (d > 1e-6) {
+        if (max === rn) h = ((gn - bn) / d) % 6;
+        else if (max === gn) h = (bn - rn) / d + 2;
+        else h = (rn - gn) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+      }
+      const s = max <= 1e-6 ? 0 : d / max;
+      return { h, s, v: max };
+    };
+    const hsvToRgb = (h, s, v) => {
+      const hh = ((h % 360) + 360) % 360;
+      const c = v * s;
+      const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+      const m = v - c;
+      let rn = 0, gn = 0, bn = 0;
+      if (hh < 60) { rn = c; gn = x; }
+      else if (hh < 120) { rn = x; gn = c; }
+      else if (hh < 180) { gn = c; bn = x; }
+      else if (hh < 240) { gn = x; bn = c; }
+      else if (hh < 300) { rn = x; bn = c; }
+      else { rn = c; bn = x; }
+      return [Math.round((rn + m) * 255), Math.round((gn + m) * 255), Math.round((bn + m) * 255)];
+    };
+
+    let inkMode = "light";
+    let customPlayed = "";
+    let customUnplayed = "";
+    let editingSlot = "played";
+    let pickerHsv = { h: 39, s: 0.56, v: 0.96 };
+
+    const getPlayedHex = () => customPlayed || (inkMode === "dark" ? DEFAULT_PLAYED_DARK : DEFAULT_PLAYED_LIGHT);
+    const getUnplayedHex = () => customUnplayed || (inkMode === "dark" ? DEFAULT_BASE_DARK : DEFAULT_BASE_LIGHT);
+    const getEditingHex = () => (editingSlot === "unplayed" ? getUnplayedHex() : getPlayedHex());
+
+    const drawSvCanvas = () => {
+      const w = svCanvas.width;
+      const h = svCanvas.height;
+      const [hr, hg, hb] = hsvToRgb(pickerHsv.h, 1, 1);
+      svCtx.fillStyle = `rgb(${hr},${hg},${hb})`;
+      svCtx.fillRect(0, 0, w, h);
+      const gWhite = svCtx.createLinearGradient(0, 0, w, 0);
+      gWhite.addColorStop(0, "rgba(255,255,255,1)");
+      gWhite.addColorStop(1, "rgba(255,255,255,0)");
+      svCtx.fillStyle = gWhite;
+      svCtx.fillRect(0, 0, w, h);
+      const gBlack = svCtx.createLinearGradient(0, 0, 0, h);
+      gBlack.addColorStop(0, "rgba(0,0,0,0)");
+      gBlack.addColorStop(1, "rgba(0,0,0,1)");
+      svCtx.fillStyle = gBlack;
+      svCtx.fillRect(0, 0, w, h);
+    };
+
+    const syncUi = () => {
+      const hex = getEditingHex();
+      drawSvCanvas();
+      svKnobEl.style.left = `${(clamp01(pickerHsv.s) * 100).toFixed(1)}%`;
+      svKnobEl.style.top = `${((1 - clamp01(pickerHsv.v)) * 100).toFixed(1)}%`;
+      svKnobEl.style.background = hex;
+      const [hr, hg, hb] = hsvToRgb(pickerHsv.h, 1, 1);
+      hueThumbEl.style.left = `${((pickerHsv.h / 360) * 100).toFixed(1)}%`;
+      hueThumbEl.style.background = `rgb(${hr},${hg},${hb})`;
+      cpPreviewEl.style.background = hex;
+      dotPlayedEl.style.background = getPlayedHex();
+      dotUnplayedEl.style.background = getUnplayedHex();
+      tabPlayedBtn.setAttribute("aria-selected", String(editingSlot === "played"));
+      tabUnplayedBtn.setAttribute("aria-selected", String(editingSlot === "unplayed"));
+      if (document.activeElement !== hexInputEl) {
+        hexInputEl.value = hex.toUpperCase();
+      }
+      swatchesEl.querySelectorAll(".dl-swatch").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.hex === hex.toLowerCase()));
+      });
+    };
+
+    const loadHsvFromSlot = () => {
+      const rgb = hexToRgb(getEditingHex()) || [244, 196, 107];
+      const next = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+      if (next.s > 0.01) pickerHsv.h = next.h;
+      pickerHsv.s = next.s;
+      pickerHsv.v = next.v;
+    };
+
+    const pushChange = (toastLabel = "") => {
+      api?.sendChange({
+        customPlayed,
+        customUnplayed,
+        inkMode,
+        toastLabel,
+      });
+    };
+
+    const setEditingColor = (hex, toastLabel = "") => {
+      const clean = String(hex || "").toLowerCase();
+      if (!isValidHex(clean)) return;
+      if (editingSlot === "unplayed") customUnplayed = clean;
+      else customPlayed = clean;
+      syncUi();
+      pushChange(toastLabel);
+    };
+
+    for (const sw of CURATED_SWATCHES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dl-swatch";
+      b.dataset.hex = sw.hex;
+      b.title = sw.name;
+      b.setAttribute("aria-label", sw.name);
+      b.style.background = sw.hex;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setEditingColor(sw.hex, sw.name);
+        loadHsvFromSlot();
+        syncUi();
+      });
+      swatchesEl.appendChild(b);
+    }
+
+    const selectSlot = (slot) => {
+      editingSlot = slot === "unplayed" ? "unplayed" : "played";
+      loadHsvFromSlot();
+      syncUi();
+    };
+    tabPlayedBtn.addEventListener("click", () => selectSlot("played"));
+    tabUnplayedBtn.addEventListener("click", () => selectSlot("unplayed"));
+
+    const updateFromSvPointer = (e) => {
+      const r = svBoxEl.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      pickerHsv.s = clamp01((e.clientX - r.left) / r.width);
+      pickerHsv.v = clamp01(1 - (e.clientY - r.top) / r.height);
+      const [cr, cg, cb] = hsvToRgb(pickerHsv.h, pickerHsv.s, pickerHsv.v);
+      setEditingColor(rgbToHex(cr, cg, cb));
+    };
+    svBoxEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { svBoxEl.setPointerCapture(e.pointerId); } catch {}
+      updateFromSvPointer(e);
+    });
+    svBoxEl.addEventListener("pointermove", (e) => {
+      if (e.buttons !== 1) return;
+      updateFromSvPointer(e);
+    });
+
+    const updateFromHuePointer = (e) => {
+      const r = hueBarEl.getBoundingClientRect();
+      if (r.width <= 0) return;
+      pickerHsv.h = clamp01((e.clientX - r.left) / r.width) * 359.5;
+      if (pickerHsv.s < 0.08) pickerHsv.s = 0.72;
+      if (pickerHsv.v < 0.14) pickerHsv.v = 0.94;
+      const [cr, cg, cb] = hsvToRgb(pickerHsv.h, pickerHsv.s, pickerHsv.v);
+      setEditingColor(rgbToHex(cr, cg, cb));
+    };
+    hueBarEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { hueBarEl.setPointerCapture(e.pointerId); } catch {}
+      updateFromHuePointer(e);
+    });
+    hueBarEl.addEventListener("pointermove", (e) => {
+      if (e.buttons !== 1) return;
+      updateFromHuePointer(e);
+    });
+
+    hexInputEl.addEventListener("input", () => {
+      const raw = hexInputEl.value.trim();
+      const norm = raw.startsWith("#") ? raw : "#" + raw;
+      if (isValidHex(norm)) {
+        setEditingColor(norm);
+        loadHsvFromSlot();
+        syncUi();
+      }
+    });
+    hexInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        hexInputEl.blur();
+        api?.requestClose();
+      } else if (e.key === "Escape") {
+        e.stopPropagation();
+        api?.requestClose();
+      }
+    });
+
+    cpResetBtn.addEventListener("click", () => {
+      customPlayed = "";
+      customUnplayed = "";
+      inkMode = "light";
+      editingSlot = "played";
+      loadHsvFromSlot();
+      syncUi();
+      pushChange("默认双色");
+    });
+
+    cpCloseBtn.addEventListener("click", () => api?.requestClose());
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") api?.requestClose();
+    });
+
+    api?.onSync((state) => {
+      if (!state || typeof state !== "object") return;
+      if (typeof state.inkMode === "string") inkMode = state.inkMode === "dark" ? "dark" : "light";
+      if (typeof state.customPlayed === "string") customPlayed = isValidHex(state.customPlayed) ? state.customPlayed.toLowerCase() : "";
+      if (typeof state.customUnplayed === "string") customUnplayed = isValidHex(state.customUnplayed) ? state.customUnplayed.toLowerCase() : "";
+      if (state.side === "above" || state.side === "below") {
+        document.body.dataset.side = state.side;
+      }
+      loadHsvFromSlot();
+      syncUi();
+    });
+
+    api?.onAnimate((cmd) => {
+      if (!cmd || typeof cmd !== "object") return;
+      if (cmd.side === "above" || cmd.side === "below") {
+        document.body.dataset.side = cmd.side;
+      }
+      if (cmd.open) {
+        popEl.classList.remove("is-open");
+        void popEl.offsetWidth;
+        requestAnimationFrame(() => popEl.classList.add("is-open"));
+      } else {
+        popEl.classList.remove("is-open");
+      }
+    });
+
+    loadHsvFromSlot();
+    syncUi();
+  </script>
+</body>
+</html>

@@ -50,8 +50,8 @@
     0 28px 80px rgba(56, 42, 26, 0.22),
     0 0 0 1px rgba(98, 78, 56, 0.12);
   background: var(--eg-veil);
-  backdrop-filter: blur(11px) saturate(1.05);
-  -webkit-backdrop-filter: blur(11px) saturate(1.05);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   opacity: 0;
   transform: scale(1.018);
   pointer-events: none;
@@ -63,6 +63,8 @@
 }
 
 .comment-drawer.open {
+  backdrop-filter: blur(11px) saturate(1.05);
+  -webkit-backdrop-filter: blur(11px) saturate(1.05);
   opacity: 1;
   transform: scale(1);
   pointer-events: auto;
@@ -1675,8 +1677,8 @@ body.immersive-open.immersive-dark-canvas .eg-plat-dot[data-plat="spotify"] { ba
   inset: 0;
   z-index: 25;
   background: var(--eg-lb-backdrop);
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1685,6 +1687,8 @@ body.immersive-open.immersive-dark-canvas .eg-plat-dot[data-plat="spotify"] { ba
     visibility 0s linear 200ms;
 }
 .comment-drawer.is-lightbox-open .eg-lightbox {
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;

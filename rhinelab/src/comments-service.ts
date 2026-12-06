@@ -105,10 +105,11 @@ export interface FloorRepliesResult {
 }
 
 const COUNT_TTL_MS = 5 * 60 * 1000;
+const COUNT_CACHE_MAX = 120;
 const PAGE_CACHE_TTL_MS = 3 * 60 * 1000;
-const PAGE_CACHE_MAX = 48;
+const PAGE_CACHE_MAX = 24;
 const FLOOR_CACHE_TTL_MS = 3 * 60 * 1000;
-const FLOOR_CACHE_MAX = 80;
+const FLOOR_CACHE_MAX = 32;
 const ACTOR_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const countCache = new Map<number, { count: number; at: number }>();
@@ -266,8 +267,14 @@ function setCachedPage(
     if (oldest) pageCache.delete(oldest);
   }
   if (res.total >= 0) {
+    countCache.delete(trackId);
     countCache.set(trackId, { count: res.total, at: Date.now() });
+    if (countCache.size > COUNT_CACHE_MAX) {
+      const oldest = countCache.keys().next().value;
+      if (oldest !== undefined) countCache.delete(oldest);
+    }
   }
+  if (warmedAvatarUrls.size > 200) warmedAvatarUrls.clear();
   warmCommentAvatars(res.items);
 }
 

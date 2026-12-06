@@ -6,12 +6,6 @@
  * - 原生 1:1 适配「深海潮水」暗色与「暖白沙滩」纸感印刷亮色
  * ========================================================================== */
 
-@property --dh-accent-color {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: rgb(255, 255, 255);
-}
-
 .discover-hub {
   position: fixed;
   inset: 0;
@@ -25,15 +19,12 @@
   background: #0a121b;
   color: #edf1f4;
   font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: scale(1.015);
-  transition:
-    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
   contain: layout style paint;
-  --dh-accent-color: rgb(255, 255, 255);
   --dh-bg: #0a121b;
   --dh-ink: #edf1f4;
   --dh-muted: rgba(214, 226, 236, 0.62);
@@ -43,6 +34,34 @@
   --dh-surface-hover: rgba(255, 255, 255, 0.085);
   --dh-gold: #e4be86;
   --dh-gold-ink: #0b141e;
+}
+
+.discover-hub.is-transitioning {
+  visibility: visible;
+  will-change: opacity;
+}
+
+.discover-hub.is-transitioning .dh-stage,
+.discover-hub.is-transitioning .dh-wall {
+  will-change: opacity, transform;
+}
+
+/* 悬停「歌单广场」按钮时提前热身布局，移开后自动撤除 */
+.discover-hub.is-prewarmed {
+  visibility: hidden;
+}
+
+/* 进出过渡期间暂停内部非关键毛玻璃与黑胶旋转动画，让双栏纯 GPU 满帧推入 */
+.discover-hub.is-transitioning .dh-stage-tracks-veil,
+.discover-hub.is-transitioning .dh-radar-code,
+.discover-hub.is-transitioning .dh-spread-plays,
+.discover-hub.is-transitioning .dh-zc-glass-cap {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.discover-hub.is-transitioning .dh-vinyl-disc svg {
+  animation-play-state: paused !important;
 }
 
 .discover-hub[hidden] {
@@ -64,25 +83,32 @@ html:not([data-dark-surface="true"]) .discover-hub {
 }
 
 .discover-hub.is-open {
+  visibility: visible;
   opacity: 1;
   pointer-events: auto;
-  transform: scale(1);
 }
 
 /* 歌单广场 → 3D 特写镜头：纯 GPU 景深前冲穿透淡出，无模糊卡顿、底部播放栏纹丝不动 */
 .discover-hub.is-diving-to-detail {
   opacity: 0;
   pointer-events: none;
-  transform: scale(1.045);
+  transform: translate3d(0, 0, 0) scale(1.042);
   transition:
-    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* 特写镜头 → 歌单广场：预帧从轻景深前位柔和回退落定 */
 .discover-hub.is-returning-from-detail {
   opacity: 0;
-  transform: scale(1.036);
+  transform: translate3d(0, 0, 0) scale(1.032);
+  transition: none;
+}
+
+.discover-hub.is-returning-from-detail .dh-stage,
+.discover-hub.is-returning-from-detail .dh-wall {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
   transition: none;
 }
 
@@ -91,15 +117,15 @@ body.discover-hub-open #player-bar {
   z-index: 54;
 }
 
-/* 歌单广场纯 GPU 斜向底幕：垫于所有封面/黑胶/卡片正下方（z-index:0），仅用 translate3d 跟随实时 WebGL 清透海浪同步滑动 */
+/* 歌单广场纯 GPU 斜向底幕：默认 display:none 零显存驻留，仅在歌单广场内触发亮/暗海浪切换的 ~600ms 期间临时挂出 */
 .dh-tide-backdrop {
+  display: none;
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  will-change: opacity;
 }
 
 .dh-tide-backdrop-sheet {
@@ -121,40 +147,52 @@ body.discover-hub-open #player-bar {
   );
 }
 
-/* 全屏活体流光底幕 + 细微胶片颗粒 */
+/* 全屏活体流光底幕：双层纯 GPU opacity 交叉淡入，彻底消除 @property 720ms CPU 逐帧整屏重绘 */
 .dh-ambient {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  overflow: hidden;
+}
+
+.dh-ambient-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --dh-layer-color: rgb(255, 255, 255);
   background:
     radial-gradient(
       ellipse 56% 64% at 22% 24%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 19%, transparent) 0%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 6%, transparent) 48%,
+      color-mix(in srgb, var(--dh-layer-color) 19%, transparent) 0%,
+      color-mix(in srgb, var(--dh-layer-color) 6%, transparent) 48%,
       transparent 78%
     ),
     radial-gradient(
       ellipse 48% 54% at 84% 76%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 11%, transparent) 0%,
+      color-mix(in srgb, var(--dh-layer-color) 11%, transparent) 0%,
       transparent 70%
     );
-  transition: --dh-accent-color 720ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html:not([data-dark-surface="true"]) .dh-ambient {
+html:not([data-dark-surface="true"]) .dh-ambient-layer {
   background:
     radial-gradient(
       ellipse 58% 66% at 22% 24%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 22%, transparent) 0%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 7%, transparent) 52%,
+      color-mix(in srgb, var(--dh-layer-color) 22%, transparent) 0%,
+      color-mix(in srgb, var(--dh-layer-color) 7%, transparent) 52%,
       transparent 80%
     ),
     radial-gradient(
       ellipse 48% 52% at 84% 78%,
-      color-mix(in srgb, var(--dh-accent-color, rgb(255, 255, 255)) 13%, transparent) 0%,
+      color-mix(in srgb, var(--dh-layer-color) 13%, transparent) 0%,
       transparent 72%
     );
+}
+
+.dh-ambient-layer.is-top {
+  opacity: 0;
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dh-watermark {
@@ -186,10 +224,91 @@ html:not([data-dark-surface="true"]) .dh-ambient {
   height: 100%;
   min-height: 0;
   max-height: 100%;
-  padding: 40px 34px 114px 42px;
+  padding: 22px 34px 114px 42px;
   border-right: 1px solid var(--dh-line);
   overflow: hidden;
-  transition: padding-bottom 320ms cubic-bezier(0.2, 0.78, 0.24, 1);
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 320ms cubic-bezier(0.2, 0.78, 0.24, 1);
+}
+
+.dh-stage-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 30px;
+  margin-bottom: 18px;
+}
+
+body.is-desktop .dh-stage-topbar {
+  -webkit-app-region: drag;
+}
+
+.dh-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 13px 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--dh-line);
+  background: var(--dh-surface);
+  color: var(--dh-ink);
+  font: 600 12px/1 inherit;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color 160ms ease,
+    border-color 180ms ease,
+    color 160ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-back-btn .dh-back-ico {
+  flex: none;
+  display: block;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dh-back-btn:hover {
+  background: var(--dh-surface-hover);
+  border-color: color-mix(in srgb, var(--dh-gold) 44%, var(--dh-line));
+  color: var(--dh-ink);
+}
+
+.dh-back-btn:hover .dh-back-ico {
+  transform: translateX(-2px);
+}
+
+.dh-back-btn:active {
+  transform: scale(0.97);
+}
+
+html:not([data-dark-surface="true"]) .dh-back-btn {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(26, 24, 21, 0.14);
+  box-shadow: 0 1px 4px rgba(34, 26, 16, 0.06);
+}
+
+html:not([data-dark-surface="true"]) .dh-back-btn:hover {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: color-mix(in srgb, var(--dh-gold) 48%, rgba(26, 24, 21, 0.16));
+}
+
+.discover-hub.is-open .dh-stage {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.16, 1, 0.3, 1),
+    padding-bottom 320ms cubic-bezier(0.2, 0.78, 0.24, 1);
 }
 
 body:has(#player-bar.compact) .dh-stage {
@@ -243,7 +362,7 @@ body:has(#player-bar.compact) .dh-stage {
   height: 158px;
   border-radius: 50%;
   transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
-  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.45));
+  box-shadow: 0 16px 28px rgba(0, 0, 0, 0.44);
   pointer-events: none;
 }
 
@@ -683,6 +802,9 @@ body:has(#player-bar.compact) .dh-stage {
   border-bottom: 1px solid color-mix(in srgb, var(--dh-line) 55%, transparent);
   cursor: pointer;
   overflow: hidden;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
   transition: background-color 160ms ease;
 }
 
@@ -886,6 +1008,19 @@ body:has(#player-bar.compact) .dh-stage {
   max-height: 100%;
   min-width: 0;
   overflow: hidden;
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.discover-hub.is-open .dh-wall {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1) 35ms,
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1) 35ms;
 }
 
 .dh-topbar {
@@ -1094,6 +1229,11 @@ body.is-desktop .dh-platform-pill {
 
 .dh-section {
   margin-bottom: 48px;
+}
+
+.dh-section:not(:first-child) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
 }
 
 .dh-sec-head {

@@ -1047,6 +1047,14 @@ export function clearAltAccountTierCache(plat?: Exclude<MusicPlatform, "netease"
   delete altTierCache.spotify;
 }
 
+export function hasCheckedAltAccountTier(plat: Exclude<MusicPlatform, "netease">): boolean {
+  if (plat === "spotify") {
+    const acc = loadMultiAuth().accounts.spotify;
+    return acc.connected && typeof acc.premium === "boolean";
+  }
+  return Boolean(altTierCache[plat]);
+}
+
 export function getCachedAltAccountTier(plat: Exclude<MusicPlatform, "netease">): AltAccountTier {
   if (plat === "spotify") {
     const acc = loadMultiAuth().accounts.spotify;
@@ -1147,28 +1155,44 @@ export async function detectAltAccountTier(plat: Exclude<MusicPlatform, "netease
     }>("/user/vip/detail", { timestamp: Date.now() }, true);
     const d = res?.data;
     const nowSec = Math.floor(Date.now() / 1000);
-    const mainEnd = parseEpochSeconds(d?.vip_end_time ?? d?.m_end_time);
+    const mainEnd = Math.max(
+      parseEpochSeconds(d?.vip_end_time),
+      parseEpochSeconds(d?.m_end_time),
+    );
+    // 严格到期校验：必须有明确的未来到期时间，绝不把已过期（end<=now 或 0）的历史 vip_type 判为有效 VIP
     const mainActive =
-      (Number(d?.is_vip || 0) === 1 || Number(d?.vip_type || 0) > 0 || Number(d?.m_type || 0) > 0) &&
-      (!mainEnd || mainEnd > nowSec);
+      mainEnd > nowSec &&
+      (Number(d?.is_vip || 0) === 1 || Number(d?.vip_type || 0) > 0 || Number(d?.m_type || 0) > 0);
     const busiActive = Boolean(
       Array.isArray(d?.busi_vip) &&
         d.busi_vip.some((b) => {
           if (Number(b?.is_vip || 0) !== 1 && Number(b?.vip_type || 0) <= 0) return false;
           const bEnd = parseEpochSeconds(b?.vip_end_time ?? b?.end_time);
-          return !bEnd || bEnd > nowSec;
+          return bEnd > nowSec;
         }),
     );
     let tier: AltAccountTier = mainActive || busiActive ? "vip" : "none";
     if (tier === "none") {
-      // 标准版酷狗会员有时仅出现在 /user/detail（get_my_info）而非 concept 通道
-      const detail = await kgApi<{ data?: { is_vip?: number; vip_type?: number; m_type?: number } }>(
+      // 标准版酷狗会员有时仅出现在 /user/detail（get_my_info）而非 concept 通道：同样要求 is_vip===1 且未过期
+      const detail = await kgApi<{
+        data?: {
+          is_vip?: number;
+          vip_type?: number;
+          m_type?: number;
+          vip_end_time?: string | number;
+          m_end_time?: string | number;
+        };
+      }>(
         "/user/detail",
         { timestamp: Date.now() },
         true,
       ).catch(() => null);
       const u = detail?.data;
-      if (Number(u?.is_vip || 0) === 1 || Number(u?.vip_type || 0) > 0 || Number(u?.m_type || 0) > 0) {
+      const detailEnd = Math.max(
+        parseEpochSeconds(u?.vip_end_time),
+        parseEpochSeconds(u?.m_end_time),
+      );
+      if (Number(u?.is_vip || 0) === 1 && (detailEnd > nowSec || (detailEnd === 0 && !u?.vip_end_time && !u?.m_end_time))) {
         tier = "vip";
       }
     }
@@ -1801,7 +1825,8 @@ let kugouFreeListenEnabled = false;
 
 export function setKugouFreeListenEnabled(enabled: boolean): void {
   kugouFreeListenEnabled = Boolean(enabled);
-  if (kugouFreeListenEnabled && loadMultiAuth().accounts.kugou.connected) {
+  const st = loadMultiAuth();
+  if (kugouFreeListenEnabled && st.primaryPlatform === "kugou" && st.accounts.kugou.connected) {
     void ensureKugouUserAuth(false);
   }
 }
@@ -3589,14 +3614,18 @@ export async function refreshNeteaseSession(): Promise<SessionRefreshOutcome> {
 const KEEP_ALIVE_MIN_GAP_MS = 2 * 60 * 60_000;
 let keepAliveInflight: Promise<MusicPlatform[]> | null = null;
 
-/** 四平台静默保活续签：返回明确检测到过期的平台列表（网络异常绝不误清账号） */
-export async function keepAliveAllPlatformSessions(force = false): Promise<MusicPlatform[]> {
+/** 四平台静默保活续签：开机默认仅保活当前主音源（scope="primary"），避免唤醒未使用的 3 个平台服务；打开账号中心时传 "all" */
+export async function keepAliveAllPlatformSessions(
+  force = false,
+  scope: "primary" | "all" = "primary",
+): Promise<MusicPlatform[]> {
   if (keepAliveInflight) return keepAliveInflight;
   keepAliveInflight = (async () => {
     const expiredPlats: MusicPlatform[] = [];
     const st = loadMultiAuth();
     const now = Date.now();
     const needsRefresh = (p: MusicPlatform) => {
+      if (scope === "primary" && p !== st.primaryPlatform) return false;
       const acc = st.accounts[p];
       if (!acc.connected && !(p === "netease" && localStorage.getItem("cookie"))) return false;
       if (force || acc.sessionExpired) return true;

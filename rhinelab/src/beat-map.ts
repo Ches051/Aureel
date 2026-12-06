@@ -12,6 +12,9 @@ const MIN_GAP = 0.18;
 /** 整首歌最多保留多少个拍点，防止长曲内存爆掉 */
 const MAX_EVENTS = 4000;
 
+/** 离线拍点图大文件体积护栏：超过 6 MB 或无损 FLAC/WAV 自动交由零内存实时 AnalyserNode 检测，杜绝 ~90-150 MB 重复 PCM 解码峰值 */
+const MAX_OFFLINE_BEATMAP_BYTES = 6 * 1024 * 1024;
+
 export async function buildBeatMap(
   url: string,
   context: AudioContext,
@@ -19,10 +22,25 @@ export async function buildBeatMap(
 ): Promise<BeatMap | null> {
   try {
     if (signal?.aborted) return null;
+    if (/\.flac(\?|$)|\.wav(\?|$)/i.test(url)) return null;
     const response = await fetch(url, signal ? { signal } : undefined);
     if (!response.ok || signal?.aborted) return null;
+    const ctype = (response.headers.get("content-type") || "").toLowerCase();
+    const clen = Number(response.headers.get("content-length") || "0");
+    if (
+      ctype.includes("flac") ||
+      ctype.includes("wav") ||
+      (Number.isFinite(clen) && clen > MAX_OFFLINE_BEATMAP_BYTES)
+    ) {
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
     const bytes = await response.arrayBuffer();
-    if (signal?.aborted) return null;
+    if (signal?.aborted || bytes.byteLength > MAX_OFFLINE_BEATMAP_BYTES) return null;
     const buffer = await context.decodeAudioData(bytes);
     if (signal?.aborted) return null;
 

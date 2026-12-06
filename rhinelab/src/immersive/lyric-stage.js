@@ -882,7 +882,7 @@ function createOpaqueBackdropTexture(width, height, themeColors) {
 // --- Reference-Counted LRU Glyph Texture Cache (Solid / Lit / Outline / Glow)
 
 function createGlyphCache(getFontFamily, getDpr) {
-  const MAX_TEXTURES = 1800;
+  const MAX_TEXTURES = 420;
   const entries = new Map();
   const measureCache = new Map();
   const measureCanvas = document.createElement('canvas');
@@ -4382,7 +4382,7 @@ export function createLyricStage(host, opts) {
   wrapper.appendChild(canvas);
   host.appendChild(wrapper);
 
-  const glyphCache = createGlyphCache(() => fontFamily, () => Math.min(3, dpr * Math.max(1, bakedGlyphScale)));
+  const glyphCache = createGlyphCache(() => fontFamily, () => Math.min(2, dpr * Math.max(1, bakedGlyphScale)));
 
   let disposed = false;
   let rendererReady = false;
@@ -5730,7 +5730,7 @@ export function createLyricStage(host, opts) {
       canvas,
       width,
       height,
-      resolution: dpr,
+      resolution: Math.min(1.5, dpr),
       autoDensity: false,
       backgroundAlpha: 0,
       antialias: true,

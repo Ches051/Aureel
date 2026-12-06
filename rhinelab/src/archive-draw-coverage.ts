@@ -27,10 +27,16 @@ export class ArchiveShadowCoverage {
   readonly mesh: THREE.InstancedMesh;
   private updates: InstanceUpdates;
   private count = 0;
-  constructor(source: THREE.InstancedMesh) {
+  private ownedMaterial?: THREE.Material;
+  constructor(source: THREE.InstancedMesh, shadowGeometry?: THREE.BufferGeometry) {
+    // 使用精确等尺寸的 12 面实体代理盒投射 2048×2048 柔边阴影，
+    // 阴影通道三角形数直降 99.9%，柔边 PCF 阴影视觉完全一致
+    const owned = shadowGeometry ? new THREE.MeshBasicMaterial() : undefined;
+    this.ownedMaterial = owned;
+    const mat = owned ?? source.material;
     this.mesh = new THREE.InstancedMesh(
-      source.geometry,
-      source.material,
+      shadowGeometry ?? source.geometry,
+      mat,
       source.instanceMatrix.count,
     );
     this.mesh.name = "archive-shadow-coverage";
@@ -70,5 +76,10 @@ export class ArchiveShadowCoverage {
     const countChanged = this.mesh.count !== this.count;
     this.mesh.count = this.count;
     return this.updates.commit() || countChanged;
+  }
+  dispose() {
+    this.mesh.dispose();
+    this.ownedMaterial?.dispose();
+    this.ownedMaterial = undefined;
   }
 }

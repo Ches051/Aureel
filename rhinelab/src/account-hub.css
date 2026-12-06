@@ -845,12 +845,56 @@
 }
 
 .hub-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 10.5px;
   font-weight: 600;
-  padding: 2px 8px;
+  line-height: 1.2;
+  padding: 2.5px 9px;
   border-radius: 99px;
+  border: 1px solid transparent;
   background: rgba(var(--hub-accent-rgb), 0.14);
   color: rgb(var(--hub-accent-rgb));
+}
+
+.hub-badge.is-vip {
+  border-color: rgba(180, 128, 42, 0.52);
+  background: linear-gradient(135deg, rgba(212, 160, 68, 0.24) 0%, rgba(182, 128, 44, 0.11) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.5);
+  color: #8b5812;
+  font-weight: 700;
+}
+
+[data-dark-surface="true"] .hub-badge.is-vip {
+  border-color: rgba(246, 207, 127, 0.54);
+  background: linear-gradient(135deg, rgba(246, 207, 127, 0.22) 0%, rgba(212, 160, 44, 0.1) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 242, 204, 0.22);
+  color: #f6cf7f;
+}
+
+.hub-badge.is-free {
+  border-color: rgba(22, 24, 22, 0.14);
+  background: rgba(22, 24, 22, 0.055);
+  color: rgba(22, 24, 22, 0.58);
+}
+
+[data-dark-surface="true"] .hub-badge.is-free {
+  border-color: rgba(232, 236, 242, 0.16);
+  background: rgba(232, 236, 242, 0.07);
+  color: rgba(232, 236, 242, 0.62);
+}
+
+.hub-badge.is-expired {
+  border-color: rgba(204, 68, 68, 0.36);
+  background: rgba(204, 68, 68, 0.12);
+  color: #b83838;
+}
+
+[data-dark-surface="true"] .hub-badge.is-expired {
+  border-color: rgba(242, 124, 114, 0.42);
+  background: rgba(226, 86, 78, 0.18);
+  color: #f49b92;
 }
 
 .hub-pass-divider {
@@ -1483,7 +1527,7 @@
   color: #ffffff;
 }
 html:not([data-dark-surface="true"]) .hub-stage[data-deck="spotify"] .hub-telemetry,
-html:not([data-dark-surface="true"]) .hub-stage[data-deck="spotify"] .hub-badge,
+html:not([data-dark-surface="true"]) .hub-stage[data-deck="spotify"] .hub-badge:not(.is-vip):not(.is-free):not(.is-expired),
 html:not([data-dark-surface="true"]) .hub-stage[data-deck="spotify"] .hub-btn.is-primary.is-primary-locked {
   color: #137a38;
 }

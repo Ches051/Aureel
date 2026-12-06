@@ -33,6 +33,20 @@ export function applyTextureQuality(
   }
 }
 
+type ComposerResizeState = {
+  cssW: number;
+  cssH: number;
+  physW: number;
+  physH: number;
+  ratio: number;
+};
+
+const lastComposerResize = new WeakMap<EffectComposer, ComposerResizeState>();
+
+export function resetComposerResizeCache(composer: EffectComposer) {
+  lastComposerResize.delete(composer);
+}
+
 export function resizeQuality(
   renderer: THREE.WebGLRenderer,
   composer: EffectComposer,
@@ -42,19 +56,56 @@ export function resizeQuality(
 ) {
   const width = Math.max(1, host.clientWidth),
     height = Math.max(1, host.clientHeight);
+  const hostRectW = host.getBoundingClientRect().width;
+  const stageScale = Number.isFinite(hostRectW) && hostRectW > 0 ? hostRectW / width : 1;
   const dimensions = renderDimensions(
     quality,
     width,
     height,
-    host.getBoundingClientRect().width / width,
+    stageScale,
     devicePixelRatio,
     renderer.capabilities.maxTextureSize,
     superPerformance ? 921_600 : 8_294_400,
   );
-  renderer.setPixelRatio(dimensions.ratio);
-  renderer.setSize(width, height);
-  composer.setPixelRatio(dimensions.ratio);
-  composer.setSize(width, height);
+  const physW = Math.max(1, Math.floor(dimensions.width));
+  const physH = Math.max(1, Math.floor(dimensions.height));
+  const prev = lastComposerResize.get(composer);
+  const sameSize =
+    prev !== undefined &&
+    prev.cssW === width &&
+    prev.cssH === height &&
+    prev.physW === physW &&
+    prev.physH === physH &&
+    Math.abs(prev.ratio - dimensions.ratio) <= 1e-4;
+
+  if (!sameSize) {
+    renderer.setPixelRatio(dimensions.ratio);
+    // 传 false 不向 canvas 写入固定内联 px 宽高：由 CSS 100% 铺满容器，拖窗缩放期间彻底零边缘露白与截断感
+    renderer.setSize(width, height, false);
+    // 锁定 EffectComposer 内部像素比为 1，直接传入精确物理像素整数，
+    // 彻底消除 composer.setPixelRatio() 造成的双倍重建及浮点尺寸与 SharedDepthAO 整数尺寸错位导致的第 3 次重建与 blitFramebuffer 风险
+    (composer as unknown as { _pixelRatio: number })._pixelRatio = 1;
+    composer.setSize(physW, physH);
+    // 保持 renderTarget2 为非 MSAA 无深度目标，省去 ~46 MB 冗余显存
+    if (composer.renderTarget2.samples > 0 || composer.renderTarget2.depthBuffer) {
+      composer.renderTarget2.dispose();
+      composer.renderTarget2 = new THREE.WebGLRenderTarget(physW, physH, {
+        samples: 0,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      composer.renderTarget2.texture.name = "EffectComposer.rt2";
+      composer.readBuffer = composer.renderTarget1;
+      composer.writeBuffer = composer.renderTarget2;
+    }
+    lastComposerResize.set(composer, {
+      cssW: width,
+      cssH: height,
+      physW,
+      physH,
+      ratio: dimensions.ratio,
+    });
+  }
   renderer.transmissionResolutionScale = quality.transmission;
   host.dataset.renderQuality = JSON.stringify({
     ...dimensions,

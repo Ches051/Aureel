@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aureel Resize Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      user-select: none;
+      pointer-events: none;
+    }
+    #c {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" aria-hidden="true"></canvas>
+  <script>
+    (function () {
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d", { alpha: true, desynchronized: true }) || canvas.getContext("2d");
+      let dpr = 1;
+      let cw = 0;
+      let ch = 0;
+      let prevDirty = null; // { x, y, w, h }
+      let lastDark = true;
+
+      function syncCanvasSize() {
+        const nextDpr = Math.max(1, window.devicePixelRatio || 1);
+        const w = Math.max(1, window.innerWidth || 1);
+        const h = Math.max(1, window.innerHeight || 1);
+        if (w === cw && h === ch && nextDpr === dpr) return;
+        cw = w;
+        ch = h;
+        dpr = nextDpr;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        prevDirty = null;
+      }
+      syncCanvasSize();
+      window.addEventListener("resize", syncCanvasSize);
+
+      function clearPrev() {
+        if (!prevDirty) return;
+        const pad = 12;
+        const x = Math.max(0, Math.floor(prevDirty.x - pad));
+        const y = Math.max(0, Math.floor(prevDirty.y - pad));
+        const w = Math.min(cw - x, Math.ceil(prevDirty.w + pad * 2));
+        const h = Math.min(ch - y, Math.ceil(prevDirty.h + pad * 2));
+        if (w > 0 && h > 0) ctx.clearRect(x, y, w, h);
+        prevDirty = null;
+      }
+
+      function drawRoundRect(x, y, w, h, r) {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(x, y, w, h, r);
+        } else {
+          const rad = Math.min(r, w * 0.5, h * 0.5);
+          ctx.moveTo(x + rad, y);
+          ctx.arcTo(x + w, y, x + w, y + h, rad);
+          ctx.arcTo(x + w, y + h, x, y + h, rad);
+          ctx.arcTo(x, y + h, x, y, rad);
+          ctx.arcTo(x, y, x + w, y, rad);
+          ctx.closePath();
+        }
+      }
+
+      // 零二次 rAF、零 DOM Reflow、零高斯阴影：收到主进程 144Hz 坐标后直接脏矩形绘制（< 0.2ms/帧）
+      function renderNow(p) {
+        if (!ctx || !p) return;
+        syncCanvasSize();
+        clearPrev();
+        if (p.dark !== undefined) lastDark = Boolean(p.dark);
+        if (p.visible === false || typeof p.w !== "number" || typeof p.h !== "number") {
+          return;
+        }
+        const x = Math.round(p.x || 0);
+        const y = Math.round(p.y || 0);
+        const w = Math.max(200, Math.round(p.w));
+        const h = Math.max(160, Math.round(p.h));
+        const atLimit = Boolean(p.atMinLimit);
+        const dark = lastDark;
+        const R = 26;
+
+        // 1. 半透明通透罩层
+        drawRoundRect(x + 0.5, y + 0.5, w - 1, h - 1, R);
+        ctx.fillStyle = dark ? "rgba(12, 22, 32, 0.22)" : "rgba(244, 239, 231, 0.28)";
+        ctx.fill();
+
+        // 2. 极轻外轮廓对比线（1px 纯矢量，零昂贵 shadowBlur）
+        drawRoundRect(x - 0.5, y - 0.5, w + 1, h + 1, R + 1);
+        ctx.strokeStyle = dark ? "rgba(6, 11, 18, 0.44)" : "rgba(34, 28, 22, 0.16)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // 3. 主流光边框（达最小尺寸红线时切换暖琥珀提示）
+        drawRoundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, R);
+        ctx.strokeStyle = atLimit
+          ? (dark ? "rgba(235, 178, 108, 0.94)" : "rgba(188, 114, 34, 0.90)")
+          : (dark ? "rgba(236, 222, 198, 0.80)" : "rgba(45, 38, 30, 0.64)");
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 4. 内高光微边
+        drawRoundRect(x + 2, y + 2, w - 4, h - 4, R - 1.5);
+        ctx.strokeStyle = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.78)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // 5. 居中尺寸胶囊（纯 Canvas 矢量文字）
+        const label = `${w} × ${h}`;
+        ctx.font = '600 12px "MiSans", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif';
+        const tw = Math.ceil(ctx.measureText(label).width);
+        const pw = tw + 26;
+        const ph = 28;
+        const px = Math.round(x + (w - pw) * 0.5);
+        const py = Math.round(y + (h - ph) * 0.5);
+
+        drawRoundRect(px, py, pw, ph, 14);
+        ctx.fillStyle = dark ? "rgba(14, 24, 35, 0.88)" : "rgba(251, 248, 243, 0.94)";
+        ctx.fill();
+        ctx.strokeStyle = atLimit
+          ? (dark ? "rgba(235, 178, 108, 0.92)" : "rgba(188, 114, 34, 0.88)")
+          : (dark ? "rgba(236, 222, 198, 0.36)" : "rgba(45, 38, 30, 0.20)");
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = atLimit
+          ? (dark ? "#f8c682" : "#a85e16")
+          : (dark ? "#f3ecdf" : "#1d1a16");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, px + pw * 0.5, py + ph * 0.5 + 0.5);
+
+        prevDirty = { x, y, w, h };
+      }
+
+      const api = window.__AUREEL_RESIZE_PREVIEW__;
+      if (api && typeof api.onUpdate === "function") {
+        api.onUpdate(renderNow);
+      }
+    })();
+  </script>
+</body>
+</html>

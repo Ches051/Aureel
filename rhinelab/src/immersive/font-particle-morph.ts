@@ -104,6 +104,8 @@ export function createFontParticleMorph(
   const fxCanvas = document.createElement("canvas");
   fxCanvas.className = "imm-particle-morph-canvas";
   fxCanvas.setAttribute("aria-hidden", "true");
+  fxCanvas.width = 1;
+  fxCanvas.height = 1;
   overlayParent.appendChild(fxCanvas);
 
   const fxCtx = fxCanvas.getContext("2d", { alpha: true });
@@ -116,6 +118,8 @@ export function createFontParticleMorph(
 
   // True outgoing-font ghost buffer (eliminates frame-0 new-font flash!)
   const ghostCanvas = document.createElement("canvas");
+  ghostCanvas.width = 1;
+  ghostCanvas.height = 1;
   const ghostCtx = ghostCanvas.getContext("2d", { alpha: true });
 
   // Pre-allocated SoA buffers (ZERO per-frame GC allocations!)
@@ -432,6 +436,15 @@ export function createFontParticleMorph(
     if (fxCtx) {
       fxCtx.setTransform(1, 0, 0, 1, 0, 0);
       fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    }
+    // 动画结束立刻缩回 1×1 释放 ~40 MB 离屏 2× 全屏画布缓冲
+    if (fxCanvas.width !== 1 || fxCanvas.height !== 1) {
+      fxCanvas.width = 1;
+      fxCanvas.height = 1;
+    }
+    if (ghostCanvas.width !== 1 || ghostCanvas.height !== 1) {
+      ghostCanvas.width = 1;
+      ghostCanvas.height = 1;
     }
     fxCanvas.classList.remove("is-active");
     if (restoreHost) {

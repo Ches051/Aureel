@@ -29,6 +29,7 @@ export interface OpticalBackdropRenderer {
   setParams(patch: Partial<OpticalMaterialPrefs>): void;
   setPaletteTarget(paletteId: OpticalPaletteId, coverInput?: CoverColorInput, instant?: boolean, lightMode?: boolean): void;
   render(t: number, audio?: OpticalRenderAudio, dtSec?: number): void;
+  suspend(): void;
   dispose(): void;
 }
 
@@ -113,9 +114,11 @@ export function createOpticalBackdrop(
   const vao = gl.createVertexArray();
   const rippleBuffer = new Float32Array(16);
 
+  const clampOpticalDpr = (raw: number) => Math.min(1.0, Math.max(0.75, (Number(raw) || 1) * 0.67));
   let width = Math.max(1, Number(opts.width) || 1280);
   let height = Math.max(1, Number(opts.height) || 720);
-  let dpr = Math.min(2, Math.max(1, Number(opts.dpr) || 1));
+  let dpr = clampOpticalDpr(opts.dpr ?? 1);
+  let suspended = false;
   let params: OpticalMaterialPrefs = { ...DEFAULT_OPTICAL_PREFS, ...(opts.params ?? {}) };
   let disposed = false;
 
@@ -276,6 +279,10 @@ export function createOpticalBackdrop(
 
   function render(t: number, audio?: OpticalRenderAudio, dtSec = 0.016) {
     if (disposed) return;
+    if (suspended) {
+      suspended = false;
+      applySize();
+    }
     if (!finalizeProgramIfReady(true) || !program || !locations) return;
 
     stepPaletteBlend(dtSec);
@@ -339,10 +346,20 @@ export function createOpticalBackdrop(
     },
     setSize(nextW: number, nextH: number, nextDpr: number) {
       if (disposed) return;
+      suspended = false;
       width = Math.max(1, Number(nextW) || width);
       height = Math.max(1, Number(nextH) || height);
-      dpr = Math.min(2, Math.max(1, Number(nextDpr) || dpr));
+      dpr = clampOpticalDpr(nextDpr || dpr);
       applySize();
+    },
+    suspend() {
+      if (disposed || suspended) return;
+      suspended = true;
+      if (canvas.width !== 1 || canvas.height !== 1) {
+        canvas.width = 1;
+        canvas.height = 1;
+        gl!.viewport(0, 0, 1, 1);
+      }
     },
     setParams(patch: Partial<OpticalMaterialPrefs>) {
       params = { ...params, ...patch };

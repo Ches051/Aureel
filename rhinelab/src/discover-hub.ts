@@ -81,6 +81,8 @@ export interface DiscoverHubController {
   open(opts?: { silent?: boolean; fromDetail?: boolean }): void;
   close(opts?: { silent?: boolean; transition?: "default" | "dive" }): void;
   toggle(): void;
+  prewarmLayer(): void;
+  hibernate(): void;
   prefetch(force?: boolean): void;
   refreshUserPlaylists(force?: boolean): void;
   refreshPlayingState(): void;
@@ -254,9 +256,15 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   const edition = timeEditionHeader();
   root.innerHTML =
     `<div class="dh-tide-backdrop" id="dh-tide-backdrop" aria-hidden="true"><div class="dh-tide-backdrop-sheet" id="dh-tide-backdrop-sheet"></div></div>` +
-    `<div class="dh-ambient" aria-hidden="true"></div>` +
+    `<div class="dh-ambient" aria-hidden="true"><div class="dh-ambient-layer" id="dh-ambient-base"></div><div class="dh-ambient-layer is-top" id="dh-ambient-top"></div></div>` +
     `<div class="dh-watermark" id="dh-watermark" aria-hidden="true">SOUND ATLAS</div>` +
     `<aside class="dh-stage" id="dh-stage">` +
+      `<div class="dh-stage-topbar">` +
+        `<button type="button" class="dh-back-btn" id="dh-close" aria-label="返回 3D 磁带矩阵" title="返回 3D 磁带矩阵 (ESC)">` +
+          `<svg class="dh-back-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M9.75 3.5L5.25 8l4.5 4.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+          `<span>返回</span>` +
+        `</button>` +
+      `</div>` +
       `<div class="dh-vinyl-hero">` +
         `<div class="dh-sleeve-wrap" id="dh-sleeve-wrap" title="播放整张专辑">` +
           `<div class="dh-vinyl-disc" aria-hidden="true">${VINYL_SVG}</div>` +
@@ -317,7 +325,6 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         `</nav>` +
         `<div class="dh-top-right">` +
           `<button type="button" class="dh-blindbox-btn" id="dh-blindbox" title="随机盲抽一首雷达或相似宝藏曲目立即起播">✦ 盲盒试听</button>` +
-          `<button type="button" class="settings-close-btn" id="dh-close" aria-label="关闭歌单广场" title="返回 3D 磁带矩阵 (ESC)">×</button>` +
         `</div>` +
       `</header>` +
       `<div class="dh-wall-scroll" id="dh-wall-scroll">` +
@@ -397,6 +404,14 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   let openState = false;
   let loadedOnce = false;
   let closeTimer: number | undefined;
+  let openRaf1: number | undefined;
+  let openRaf2: number | undefined;
+  let transitionEndTimer: number | undefined;
+  let prewarmClearTimer: number | undefined;
+  let openingTransitionActive = false;
+  let pendingTransitionRender = false;
+  let lastStageRenderSig = "";
+  let lastEchoRenderSig = "";
   let deckReqToken = 0;
   let echoReqToken = 0;
   let myPlaylistsReqToken = 0;
@@ -435,18 +450,63 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     loading: false,
   };
 
+  const ambientBaseEl = root.querySelector<HTMLElement>("#dh-ambient-base")!;
+  const ambientTopEl = root.querySelector<HTMLElement>("#dh-ambient-top")!;
+  let ambientFadeTimer: number | undefined;
+  let prewarmFetchTimer: number | undefined;
+  let currentAmbientColor = "rgb(255, 255, 255)";
+  let pendingAmbientColor: string | null = null;
+  type PendingRenderKey = "stage" | "echo" | "mine" | "radars" | "seeds" | "zine" | "charts" | "warm";
+  const pendingRenderKeys = new Set<PendingRenderKey>();
+
+  const commitAmbientColor = (color: string) => {
+    if (color === currentAmbientColor) return;
+    if (openingTransitionActive) {
+      pendingAmbientColor = color;
+      return;
+    }
+    pendingAmbientColor = null;
+    if (ambientFadeTimer !== undefined) {
+      window.clearTimeout(ambientFadeTimer);
+      ambientFadeTimer = undefined;
+    }
+    ambientTopEl.style.transition = "none";
+    ambientTopEl.style.opacity = "0";
+    ambientTopEl.style.setProperty("--dh-layer-color", color);
+    requestAnimationFrame(() => {
+      if (openingTransitionActive) {
+        pendingAmbientColor = color;
+        return;
+      }
+      ambientTopEl.style.transition = "";
+      ambientTopEl.style.opacity = "1";
+      ambientFadeTimer = window.setTimeout(() => {
+        ambientFadeTimer = undefined;
+        currentAmbientColor = color;
+        ambientBaseEl.style.setProperty("--dh-layer-color", color);
+        ambientTopEl.style.transition = "none";
+        ambientTopEl.style.opacity = "0";
+      }, 500);
+    });
+  };
+
   function applyStageAccent(coverUrl?: string) {
     const req = ++accentToken;
-    // 未提色前先以柔和纯白兜底，提取完成后由 CSS @property 720ms 丝滑染色全屏底幕
-    root.style.setProperty("--dh-accent-color", "rgb(255, 255, 255)");
-    if (!coverUrl || !cb.onExtractAccent) return;
+    if (!coverUrl || !cb.onExtractAccent) {
+      commitAmbientColor("rgb(255, 255, 255)");
+      return;
+    }
     void cb.onExtractAccent(coverUrl).then((rgb) => {
       if (req !== accentToken || !rgb) return;
-      root.style.setProperty("--dh-accent-color", `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`);
+      commitAmbientColor(`rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`);
     });
   }
 
   function renderStageTracks() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("stage");
+      return;
+    }
     const q = stageFilterEl.value.trim().toLowerCase();
     const curId = cb.getCurrentTrackId();
     const playingNow = cb.isPlaying();
@@ -454,6 +514,7 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     stageEl.classList.toggle("is-deck-playing", deckHasPlaying);
 
     if (activeDeck.loading) {
+      lastStageRenderSig = "";
       stageCountEl.textContent = "LOADING…";
       stageTracksEl.innerHTML = `<div class="dh-empty">正在拉取唱片曲目清单…</div>`;
       return;
@@ -479,10 +540,30 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       linerCatEl.textContent = `CAT. ${edition.code.replace("ISSUE NO.", "WA-")}`;
     }
     if (!filtered.length) {
+      lastStageRenderSig = "";
       const hiddenAllVip = !q && activeDeck.tracks.length > 0 && visibleBase.length === 0;
       stageTracksEl.innerHTML = `<div class="dh-empty">${q ? "未匹配到相关曲目" : hiddenAllVip ? "当前清单全为 VIP/付费曲目（已在设置中隐藏）" : "暂无曲目数据"}</div>`;
       return;
     }
+
+    const canRemove = Boolean(activeDeck.owned && activeDeck.isUserPlaylist && cb.onRemoveFromPlaylist);
+    const stageSig = `${activeDeck.id}|${q}|${canRemove ? 1 : 0}|${filtered.map((t) => `${t.id}:${t.fee ?? 0}:${t.cover ?? ""}`).join(",")}`;
+    // 列表结构未变时仅 O(1) 原地同步播放态与红心态，杜绝点开广场首帧整块 innerHTML 重建卡顿
+    if (stageSig === lastStageRenderSig && stageTracksEl.childElementCount === filtered.length) {
+      stageTracksEl.querySelectorAll<HTMLElement>(".dh-track-row[data-deck-track]").forEach((row) => {
+        const id = Number(row.dataset.deckTrack);
+        row.classList.toggle("is-playing", id === curId);
+        const likeBtn = row.querySelector<HTMLButtonElement>("[data-dh-like]");
+        if (likeBtn) {
+          const liked = cb.isTrackLiked(id);
+          likeBtn.classList.toggle("is-liked", liked);
+          likeBtn.textContent = liked ? "♥" : "♡";
+          likeBtn.title = liked ? "取消收藏" : "红心收藏";
+        }
+      });
+      return;
+    }
+    lastStageRenderSig = stageSig;
 
     stageTracksEl.innerHTML = filtered
       .map((t, idx) => {
@@ -496,7 +577,6 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
             : t.fee === 4
               ? `<span class="vip-tag vip-tag--pill">付费</span>`
               : "";
-        const canRemove = Boolean(activeDeck.owned && activeDeck.isUserPlaylist && cb.onRemoveFromPlaylist);
         return (
           `<div class="dh-track-row${isPlay ? " is-playing" : ""}${canRemove ? " has-remove" : ""}" data-deck-track="${t.id}"${art ? ` data-accent-cover="${esc(art)}"` : ""}>` +
             `<span class="dh-track-num">${String(idx + 1).padStart(2, "0")}</span>` +
@@ -610,7 +690,12 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         }));
       }
       if (tracks.length > 0) {
+        playlistTracksCache.delete(key);
         playlistTracksCache.set(key, tracks);
+        if (playlistTracksCache.size > 16) {
+          const oldest = playlistTracksCache.keys().next().value;
+          if (oldest) playlistTracksCache.delete(oldest);
+        }
       }
       if (req !== deckReqToken) return;
       activeDeck.tracks = tracks;
@@ -712,6 +797,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderMyPlaylists() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("mine");
+      return;
+    }
     const plat = currentPlatform();
     const loggedIn = cb.isPlatformLoggedIn
       ? cb.isPlatformLoggedIn(plat)
@@ -942,6 +1031,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderRadars() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("radars");
+      return;
+    }
     const tilts = ["-2.3deg", "1.5deg", "-1.3deg", "2.1deg", "-1.7deg", "1.4deg"];
     const yOffs = ["0px", "8px", "-3px", "10px", "2px", "6px"];
     if (!radars.length) {
@@ -970,6 +1063,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderSeeds() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("seeds");
+      return;
+    }
     const items = seeds.slice(0, 5);
     const pills: string[] = [
       `<button type="button" class="dh-seed-pill" data-dh-seed="all" aria-pressed="${String(activeSeedId === "all")}">` +
@@ -989,8 +1086,13 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderEchoTracks() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("echo");
+      return;
+    }
     const curId = cb.getCurrentTrackId();
     if (!echoTracks.length) {
+      lastEchoRenderSig = "";
       echoGridEl.innerHTML = `<div class="dh-empty">正在寻找与你同频的宝藏曲目…</div>`;
       return;
     }
@@ -999,9 +1101,28 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       .map((t, idx) => ({ t, idx }))
       .filter(({ t }) => (cb.isTrackVisible ? cb.isTrackVisible(t) : true));
     if (!indexedEcho.length) {
+      lastEchoRenderSig = "";
       echoGridEl.innerHTML = `<div class="dh-empty">当前推荐全为 VIP/付费曲目（已在设置中隐藏）</div>`;
       return;
     }
+    const echoSig = indexedEcho.map(({ t, idx }) => `${idx}:${t.id}:${t.fee ?? 0}:${t.cover ?? ""}`).join(",");
+    if (echoSig === lastEchoRenderSig && echoGridEl.childElementCount === indexedEcho.length) {
+      echoGridEl.querySelectorAll<HTMLElement>(".dh-track-row[data-echo-idx]").forEach((row) => {
+        const idx = Number(row.dataset.echoIdx);
+        const t = echoTracks[idx];
+        if (!t) return;
+        row.classList.toggle("is-playing", t.id === curId);
+        const likeBtn = row.querySelector<HTMLButtonElement>("[data-echo-like]");
+        if (likeBtn) {
+          const liked = cb.isTrackLiked(t.id);
+          likeBtn.classList.toggle("is-liked", liked);
+          likeBtn.textContent = liked ? "♥" : "♡";
+          likeBtn.title = liked ? "取消收藏" : "红心收藏";
+        }
+      });
+      return;
+    }
+    lastEchoRenderSig = echoSig;
     echoGridEl.innerHTML = indexedEcho
       .map(({ t, idx }, displayIdx) => {
         const isPlay = t.id === curId;
@@ -1038,6 +1159,7 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
     const plat = currentPlatform();
     activeSeedId = seedId;
     renderSeeds();
+    lastEchoRenderSig = "";
     echoGridEl.innerHTML = `<div class="dh-empty">正在调谐 ${esc(PLATFORM_META[plat].shortName)} 听歌 DNA…</div>`;
 
     const seen = new Set<number>();
@@ -1083,7 +1205,12 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         let simi = !forceRefresh ? simiCache.get(cacheKey) : undefined;
         if (!simi) {
           simi = await fetchSimiForPlat(seedId, 10);
+          simiCache.delete(cacheKey);
           simiCache.set(cacheKey, simi);
+          if (simiCache.size > 16) {
+            const oldest = simiCache.keys().next().value;
+            if (oldest) simiCache.delete(oldest);
+          }
         }
         const label = seedTrack ? `似《${seedTrack.name.slice(0, 8)}》` : "同频共振";
         for (const t of simi) pushTrack(t, label);
@@ -1094,7 +1221,12 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
           let simi = !forceRefresh ? simiCache.get(cacheKey) : undefined;
           if (!simi) {
             simi = await fetchSimiForPlat(s.id, 6);
+            simiCache.delete(cacheKey);
             simiCache.set(cacheKey, simi);
+            if (simiCache.size > 16) {
+              const oldest = simiCache.keys().next().value;
+              if (oldest) simiCache.delete(oldest);
+            }
           }
           return { seed: s, list: simi };
         });
@@ -1145,6 +1277,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderZine() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("zine");
+      return;
+    }
     if (!curated.length) {
       zineGridEl.innerHTML = `<div class="dh-empty">暂无推荐歌单</div>`;
       return;
@@ -1290,6 +1426,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function renderCharts() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("charts");
+      return;
+    }
     if (!charts.length) {
       chartRibbonsEl.innerHTML = `<div class="dh-empty">暂无排行榜数据</div>`;
       typoWallEl.innerHTML = "";
@@ -1388,6 +1528,10 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
   }
 
   function warmDiscoverCovers() {
+    if (openingTransitionActive) {
+      pendingRenderKeys.add("warm");
+      return;
+    }
     const p0: string[] = [];
     const heroCover = activeDeck.cover || curated[0]?.cover || radars[0]?.cover || myPlaylists[0]?.cover;
     if (heroCover) p0.push(thumb(heroCover, COVER_SIZES.stageHero));
@@ -2141,29 +2285,126 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         window.clearTimeout(closeTimer);
         closeTimer = undefined;
       }
+      if (openRaf1 !== undefined) {
+        cancelAnimationFrame(openRaf1);
+        openRaf1 = undefined;
+      }
+      if (openRaf2 !== undefined) {
+        cancelAnimationFrame(openRaf2);
+        openRaf2 = undefined;
+      }
+      if (transitionEndTimer !== undefined) {
+        window.clearTimeout(transitionEndTimer);
+        transitionEndTimer = undefined;
+      }
+      if (prewarmClearTimer !== undefined) {
+        window.clearTimeout(prewarmClearTimer);
+        prewarmClearTimer = undefined;
+      }
+      if (prewarmFetchTimer !== undefined) {
+        window.clearTimeout(prewarmFetchTimer);
+        prewarmFetchTimer = undefined;
+      }
+      const alreadyLaidOut = !root.hidden;
       openState = true;
+      openingTransitionActive = false;
+      pendingTransitionRender = false;
+      pendingRenderKeys.clear();
       root.classList.remove("is-diving-to-detail");
+      root.classList.remove("is-prewarmed");
+      root.classList.add("is-transitioning");
       if (opts?.fromDetail) root.classList.add("is-returning-from-detail");
       else root.classList.remove("is-returning-from-detail");
-      root.hidden = false;
-      document.body.classList.add("discover-hub-open");
-      requestAnimationFrame(() => {
-        if (openState) {
-          root.classList.remove("is-returning-from-detail");
-          root.classList.add("is-open");
-          syncNavSlider(true);
-        }
-      });
+      // 优先通知外层暂停 3D WebGL 渲染，让出主线程与 GPU 帧预算
       cb.onStateChange?.(true, Boolean(opts?.silent));
-      void loadAllData(false);
+      // 预载命中时 0 innerHTML 重建，仅原地同步当前播放/喜欢高亮
       renderStageTracks();
       renderEchoTracks();
+      // 全量入场渲染闸门：整个 360ms 双拍推入期内屏蔽全部异步列表重建/像素取色/封面解码，彻底杜绝中途掉帧
+      openingTransitionActive = true;
+      root.hidden = false;
+      document.body.classList.add("discover-hub-open");
+      const flushQueuedRenders = () => {
+        if (!openState || openingTransitionActive) return;
+        const keys = [...pendingRenderKeys];
+        pendingRenderKeys.clear();
+        pendingTransitionRender = false;
+        // 分两帧落盘：先画首屏可见的左展台 + 精选志 + 雷达，次帧再落折叠区，零卡顿
+        if (keys.includes("stage")) renderStageTracks();
+        if (keys.includes("zine")) renderZine();
+        if (keys.includes("radars")) renderRadars();
+        if (pendingAmbientColor) {
+          const c = pendingAmbientColor;
+          pendingAmbientColor = null;
+          commitAmbientColor(c);
+        }
+        const deferred = keys.filter((k) => k === "mine" || k === "seeds" || k === "echo" || k === "charts" || k === "warm");
+        if (deferred.length) {
+          requestAnimationFrame(() => {
+            if (!openState || openingTransitionActive) return;
+            if (deferred.includes("mine")) renderMyPlaylists();
+            if (deferred.includes("seeds")) renderSeeds();
+            if (deferred.includes("echo")) renderEchoTracks();
+            if (deferred.includes("charts")) renderCharts();
+            if (deferred.includes("warm")) warmDiscoverCovers();
+          });
+        }
+      };
+      const startGlide = () => {
+        if (!openState) return;
+        root.classList.remove("is-returning-from-detail");
+        root.classList.add("is-open");
+        transitionEndTimer = window.setTimeout(() => {
+          transitionEndTimer = undefined;
+          openingTransitionActive = false;
+          root.classList.remove("is-transitioning");
+          flushQueuedRenders();
+          if (!loadedOnce || loadedPlatform !== currentPlatform()) {
+            void loadAllData(false);
+          }
+        }, 410);
+      };
+      if (alreadyLaidOut) {
+        // 已由悬停预热或同会话缓存在布局树中：单帧直接交给 GPU 合成器双拍丝滑推入
+        openRaf1 = requestAnimationFrame(() => {
+          openRaf1 = undefined;
+          startGlide();
+        });
+      } else {
+        // 冷启动无悬停直开（如快捷键）：双 rAF 分离首帧布局/滑块测量与次帧 GPU 合成推入
+        openRaf1 = requestAnimationFrame(() => {
+          openRaf1 = undefined;
+          if (!openState) return;
+          syncNavSlider(true);
+          openRaf2 = requestAnimationFrame(() => {
+            openRaf2 = undefined;
+            startGlide();
+          });
+        });
+      }
     },
     close(opts?: { silent?: boolean; transition?: "default" | "dive" }) {
       if (!openState) return;
       openState = false;
+      openingTransitionActive = false;
+      pendingTransitionRender = false;
+      pendingRenderKeys.clear();
+      if (openRaf1 !== undefined) {
+        cancelAnimationFrame(openRaf1);
+        openRaf1 = undefined;
+      }
+      if (openRaf2 !== undefined) {
+        cancelAnimationFrame(openRaf2);
+        openRaf2 = undefined;
+      }
+      if (transitionEndTimer !== undefined) {
+        window.clearTimeout(transitionEndTimer);
+        transitionEndTimer = undefined;
+      }
       const isDive = opts?.transition === "dive";
       root.classList.remove("is-returning-from-detail");
+      root.classList.remove("is-prewarmed");
+      root.classList.add("is-transitioning");
       if (isDive) root.classList.add("is-diving-to-detail");
       else root.classList.remove("is-diving-to-detail");
       root.classList.remove("is-open");
@@ -2171,15 +2412,61 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
       cb.onStateChange?.(false, Boolean(opts?.silent));
       closeTimer = window.setTimeout(() => {
         if (!openState) {
-          root.hidden = true;
+          // 前台关闭保留 visibility: hidden 布局缓存并撤掉 will-change（零 GPU 层驻留），再次点开秒进无卡顿；退入托盘由 hibernate() 彻底 display: none 回收
           root.classList.remove("is-diving-to-detail");
+          root.classList.remove("is-transitioning");
         }
         closeTimer = undefined;
-      }, isDive ? 400 : 340);
+      }, isDive ? 380 : 250);
     },
     toggle() {
       if (openState) controller.close();
       else controller.open();
+    },
+    prewarmLayer() {
+      if (openState) return;
+      if (prewarmClearTimer !== undefined) {
+        window.clearTimeout(prewarmClearTimer);
+      }
+      const wasHidden = root.hidden;
+      root.hidden = false;
+      root.classList.add("is-prewarmed");
+      if (wasHidden) {
+        requestAnimationFrame(() => {
+          if (!openState && !root.hidden) syncNavSlider(true);
+        });
+      }
+      // 悬停超过 220ms 才异步预拉数据（避免刚悬停 100ms 就立刻点击时，网络响应在入场过渡中途撞车）
+      if (!loadedOnce || loadedPlatform !== currentPlatform()) {
+        if (prewarmFetchTimer !== undefined) window.clearTimeout(prewarmFetchTimer);
+        prewarmFetchTimer = window.setTimeout(() => {
+          prewarmFetchTimer = undefined;
+          if (!openingTransitionActive) controller.prefetch(false);
+        }, 220);
+      }
+      prewarmClearTimer = window.setTimeout(() => {
+        prewarmClearTimer = undefined;
+        if (!openState) root.classList.remove("is-prewarmed");
+      }, 3000);
+    },
+    hibernate() {
+      if (prewarmClearTimer !== undefined) {
+        window.clearTimeout(prewarmClearTimer);
+        prewarmClearTimer = undefined;
+      }
+      if (prewarmFetchTimer !== undefined) {
+        window.clearTimeout(prewarmFetchTimer);
+        prewarmFetchTimer = undefined;
+      }
+      const tideBackdrop = document.getElementById("dh-tide-backdrop") as HTMLElement | null;
+      if (tideBackdrop) {
+        tideBackdrop.style.opacity = "0";
+        tideBackdrop.style.display = "none";
+      }
+      if (openState) return;
+      root.classList.remove("is-prewarmed");
+      root.classList.remove("is-transitioning");
+      root.hidden = true;
     },
     prefetch(force = false) {
       if (force) {

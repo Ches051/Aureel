@@ -1179,8 +1179,9 @@ textarea::selection,
   inset: 0;
   z-index: 120;
   background: var(--surface-backdrop, rgba(16, 20, 26, 0.36));
-  backdrop-filter: blur(15px) saturate(1.12);
-  -webkit-backdrop-filter: blur(15px) saturate(1.12);
+  backdrop-filter: blur(10px) saturate(1.08);
+  -webkit-backdrop-filter: blur(10px) saturate(1.08);
+  will-change: opacity;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2503,6 +2504,10 @@ textarea::selection,
   flex: none;
   --rn-blur: 0.2;
   --rn-edge-fade: 0.08em;
+}
+/* 滚动动画启用后 .rn-value 处于 z-index: 1 顶层且 color: transparent，禁止继承父级深色 text-shadow 糊在白字正前方 */
+.rn-root[data-rn-measuring] > .rn-value {
+  text-shadow: none !important;
 }
 /* Frame-driven opening: no elapsed CSS animation state when seeking/replaying. */
 [data-mode="boot"] .brand,
@@ -4218,10 +4223,10 @@ body:has(.queue-panel.open) :is(.brand, .archive-counter, .hover-label, .back-bu
   contain-intrinsic-size: auto 50px;
 }
 .queue-list .q-row:hover { background: rgba(var(--theme-ink-rgb), 0.05); }
-/* 悬停方案 A：动作组平滑接替右侧时长列（同时折叠 Grid 第三列），4 颗按钮总宽仅 116px，比原 3 键+时长多留 50px 歌名宽度 */
+/* 悬停方案 A：动作组平滑接替右侧时长列（同时折叠 Grid 第三列），4 颗等距按钮宽 108px + 右距 8px，预留 126px 留足 10px 干净安全间距 */
 .q-row:hover .q-main,
 .q-row:focus-within .q-main {
-  padding-right: 118px;
+  padding-right: 126px;
   grid-template-columns: 34px minmax(0, 1fr);
 }
 .q-row:hover .q-time,
@@ -4277,8 +4282,8 @@ body:has(.queue-panel.open) :is(.brand, .archive-counter, .hover-label, .back-bu
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: rgba(var(--theme-ink-rgb), 0.07);
-  color: rgba(var(--theme-ink-rgb), 0.6);
+  background: rgba(var(--theme-ink-rgb), 0.075);
+  color: rgba(var(--theme-ink-rgb), 0.64);
   transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .q-action .pb-glyph {
@@ -4286,17 +4291,12 @@ body:has(.queue-panel.open) :is(.brand, .archive-counter, .hover-label, .back-bu
   height: 14px;
 }
 .q-action:hover {
-  background: rgba(var(--theme-ink-rgb), 0.13);
-  color: rgba(var(--theme-ink-rgb), 0.9);
+  background: rgba(var(--theme-ink-rgb), 0.14);
+  color: rgba(var(--theme-ink-rgb), 0.92);
   transform: translateY(-1px);
 }
 .q-action.on { color: var(--like-heart-red, #e11d48); background: rgba(225, 29, 72, 0.12); }
 .q-action.on:hover { color: var(--like-heart-red-hover, #be123c); background: rgba(225, 29, 72, 0.18); }
-.q-action.is-remove {
-  margin-left: 2px;
-  color: rgba(var(--theme-ink-rgb), 0.46);
-  background: rgba(var(--theme-ink-rgb), 0.05);
-}
 .q-action.is-remove:hover {
   color: var(--like-heart-red, #e11d48);
   background: rgba(225, 29, 72, 0.14);
@@ -4509,11 +4509,11 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .q-row:hover .q-info,
 .q-row:focus-within .q-info {
-  transform: translateX(4px);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
 }
 /* 歌手一行：歌手吃满剩余宽度，VIP 标签贴在歌手后面 */
 /* 歌名一行：长名字自己省略，VIP 永远完整露出 */
@@ -4832,7 +4832,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 240px;
+  max-width: 304px;
   padding: 2px 2px;
   border: 0;
   background: transparent;
@@ -4884,7 +4884,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 240px;
+  max-width: 304px;
 }
 #login-button .nav-avatar {
   flex: none;
@@ -4900,6 +4900,71 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#login-button .nav-vip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 16px;
+  margin-left: 1px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-family: "Inter", "Segoe UI", system-ui, "MiSans", sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-indent: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+#login-button .nav-vip.is-vip,
+#login-button .nav-vip.is-svip {
+  border-color: rgba(180, 128, 42, 0.56);
+  background: linear-gradient(135deg, rgba(212, 160, 68, 0.24) 0%, rgba(182, 128, 44, 0.11) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.5);
+  color: #8c5910;
+}
+#login-button .nav-vip.is-svip {
+  border-color: rgba(176, 118, 28, 0.68);
+  background: linear-gradient(135deg, rgba(224, 170, 68, 0.3) 0%, rgba(184, 124, 34, 0.14) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 230, 0.6),
+    0 0 8px rgba(206, 148, 52, 0.18);
+  color: #7c4c0a;
+}
+#login-button .nav-vip.is-free {
+  border-color: rgba(42, 39, 34, 0.2);
+  background: rgba(42, 39, 34, 0.055);
+  color: rgba(42, 39, 34, 0.58);
+  font-weight: 600;
+}
+[data-theme="dark"] #login-button .nav-vip.is-vip,
+[data-dark-surface="true"] #login-button .nav-vip.is-vip,
+[data-theme="dark"] #login-button .nav-vip.is-svip,
+[data-dark-surface="true"] #login-button .nav-vip.is-svip {
+  border-color: rgba(246, 207, 127, 0.54);
+  background: linear-gradient(135deg, rgba(246, 207, 127, 0.22) 0%, rgba(212, 160, 44, 0.1) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 242, 204, 0.22);
+  color: #f6cf7f;
+}
+[data-theme="dark"] #login-button .nav-vip.is-svip,
+[data-dark-surface="true"] #login-button .nav-vip.is-svip {
+  border-color: rgba(250, 214, 134, 0.68);
+  background: linear-gradient(135deg, rgba(250, 214, 134, 0.28) 0%, rgba(216, 158, 44, 0.14) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 214, 0.28),
+    0 0 10px rgba(246, 207, 127, 0.22);
+  color: #fae0a0;
+}
+[data-theme="dark"] #login-button .nav-vip.is-free,
+[data-dark-surface="true"] #login-button .nav-vip.is-free {
+  border-color: rgba(232, 236, 242, 0.2);
+  background: rgba(232, 236, 242, 0.07);
+  color: rgba(232, 236, 242, 0.6);
 }
 .login-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .login-name {
@@ -8171,24 +8236,6 @@ body[data-audio-fx="off"] .detail-bpm-pill {
   position: relative;
   overflow: hidden;
 }
-.pref-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    220px circle at var(--sheen-x, 50%) var(--sheen-y, 50%),
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.05) 48%,
-    transparent 76%
-  );
-  transition: opacity 220ms ease;
-}
-.pref-card.is-sheening::after {
-  opacity: 1;
-}
 /* 2. 切歌文字上浮淡入微动效 */
 .pb-text.is-swapping #pb-title,
 .pb-text.is-swapping #pb-artist {
@@ -8449,6 +8496,13 @@ body.is-desktop #immersive-lyrics {
 
 body.is-desktop #stage {
   border-radius: 0 !important;
+  overflow: hidden;
+}
+
+body.is-desktop #three-scene canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
 }
 
 body.is-desktop::after {
@@ -8467,6 +8521,11 @@ html:not([data-dark-surface="true"]) body.is-desktop::after {
 
 body.is-desktop.is-win-maximized {
   --desktop-radius: 0px;
+  border-radius: 0;
+  clip-path: inset(0 round 0px);
+}
+
+body.is-desktop.is-win-maximized #viewport {
   border-radius: 0;
   clip-path: inset(0 round 0px);
 }
@@ -8596,6 +8655,16 @@ body.imm-desktop-stage:has(.imm-overlay.is-light-surface) .desktop-win-controls 
   pointer-events: auto;
 }
 /* 顶栏含顶部按钮的界面（沉浸歌词 / 歌单广场 / 弹窗 / 账号中心）激活时自动收缩拖窗条至 y=5..20px，杜绝遮挡按钮上半热区 */
+/* 进入歌单广场时底层 3D HUD 在 140ms 内干净退让，消除交叉淡入期的重影叠字 */
+body.discover-hub-open :is(.brand, .system-nav, .system-footer, .powered, #archive-ui) {
+  opacity: 0 !important;
+  transform: scale(0.986);
+  pointer-events: none !important;
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1) !important,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
 body.is-desktop:is(.immersive-open, .discover-hub-open, .comments-gallery-open) .desktop-drag-strip,
 body.is-desktop:has(.modal-backdrop:not([hidden])) .desktop-drag-strip,
 body.is-desktop:has(.hub-backdrop:not([hidden])) .desktop-drag-strip {

@@ -445,19 +445,48 @@ function ensureTideRenderer(): TideRenderer | null {
   return singleton;
 }
 
-/** 启动后空闲阶段静默预热真实分辨率 WebGL 管线与粉红噪声采样，点击切换主题 0ms 零卡顿启动 */
-export function prewarmTideOverlay() {
-  const runWarmup = () => {
-    ensureTideRenderer();
-    ensureWhisperSamples(48000);
-  };
-  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void })
-    .requestIdleCallback;
-  if (ric) {
-    ric(runWarmup, { timeout: 1800 });
-  } else {
-    window.setTimeout(runWarmup, 900);
+let tideDisposeTimer = 0;
+
+function cancelTideDispose() {
+  if (tideDisposeTimer) {
+    window.clearTimeout(tideDisposeTimer);
+    tideDisposeTimer = 0;
   }
+}
+
+function scheduleTideDispose() {
+  cancelTideDispose();
+  tideDisposeTimer = window.setTimeout(() => {
+    tideDisposeTimer = 0;
+    if (activeWave || !singleton) return;
+    try {
+      const ext = singleton.gl.getExtension("WEBGL_lose_context");
+      ext?.loseContext();
+    } catch {
+      /* ignore */
+    }
+    singleton.canvas.remove();
+    singleton = null;
+  }, 15_000);
+}
+
+/** 托盘深休眠时立即释放海浪 WebGL 上下文，不等待 15 秒空闲计时 */
+export function releaseTideOverlayNow(): void {
+  if (activeWave || !singleton) return;
+  cancelTideDispose();
+  try {
+    const ext = singleton.gl.getExtension("WEBGL_lose_context");
+    ext?.loseContext();
+  } catch {
+    /* ignore */
+  }
+  singleton.canvas.remove();
+  singleton = null;
+}
+
+/** 延迟按需初始化海浪 WebGL 上下文，开机零多余 WebGL 上下文与零显存占用 */
+export function prewarmTideOverlay() {
+  // 仅保留接口兼容：真实 WebGL 上下文改在用户首次点击切换主题时按需创建，并在动画结束 15 秒后自动释放显存
 }
 
 export function isTideOverlayActive(): boolean {
@@ -484,6 +513,7 @@ export function stepTideOverlay(nowMs: number): void {
     gl.clear(gl.COLOR_BUFFER_BIT);
     canvas.style.opacity = "0";
     activeWave = null;
+    scheduleTideDispose();
     wave.onComplete?.();
     return;
   }
@@ -531,6 +561,7 @@ export function triggerTideOverlay(
     return;
   }
 
+  cancelTideDispose();
   if (soundEnabled) playTideWhisper(toDark);
 
   const renderer = ensureTideRenderer();

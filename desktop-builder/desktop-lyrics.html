@@ -1,46 +1,52 @@
 <!doctype html>
-<html lang="zh-CN" data-ink="light">
+<html lang="zh-CN" data-ink="light" data-font="sans">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AUREEL · 桌面歌词</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aureel 桌面歌词</title>
   <style>
     :root {
-      --dl-size: 29px;
-      --dl-base: rgba(244, 240, 234, 0.44);
-      --dl-hi: #f8dfa9;
-      --dl-hi-glow: rgba(246, 206, 134, 0.52);
-      --dl-sub: rgba(247, 241, 230, 0.80);
-      --dl-stroke: rgba(8, 12, 18, 0.88);
-      --dl-hover-bg: rgba(12, 20, 30, 0.58);
-      --dl-hover-bd: rgba(255, 255, 255, 0.14);
-      --dl-tag: rgba(244, 239, 230, 0.78);
-      --dl-btn-bg: rgba(255, 255, 255, 0.11);
-      --dl-btn-fg: rgba(247, 241, 230, 0.94);
+      --dl-size: 30px;
+      --dl-fit: 1;
+      --dl-sans: "MiSans", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      --dl-serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+      --dl-base-col: #ffffff;
+      --dl-base-shadow:
+        0 0 1.6px rgba(0, 0, 0, 0.90),
+        1px 0 1px rgba(0, 0, 0, 0.72),
+        -1px 0 1px rgba(0, 0, 0, 0.72),
+        0 1px 1px rgba(0, 0, 0, 0.78),
+        0 -1px 1px rgba(0, 0, 0, 0.50),
+        0 2px 6px rgba(0, 0, 0, 0.44);
+      --dl-played-col: #f4c46b;
+      --dl-fill-top: #fae0ad;
+      --dl-fill-mid: #f4c46b;
+      --dl-fill-bot: #d9a141;
+      --dl-fill-glow: drop-shadow(0 0 5px rgba(244, 196, 107, 0.22));
+      --dl-sub-col: rgba(255, 255, 255, 0.88);
+      --dl-sub-shadow:
+        0 0 1.4px rgba(0, 0, 0, 0.88),
+        0 1px 4px rgba(0, 0, 0, 0.56);
     }
-    /* 黑字模式：专为亮色 / 纯白桌面壁纸设计的高对比印刷碳黑 + 柔白光边 */
-    html[data-ink="dark"] {
-      --dl-base: rgba(22, 28, 36, 0.36);
-      --dl-hi: #11161d;
-      --dl-hi-glow: rgba(255, 255, 255, 0.82);
-      --dl-sub: rgba(24, 30, 38, 0.78);
-      --dl-stroke: rgba(255, 255, 255, 0.92);
-      --dl-hover-bg: rgba(248, 244, 237, 0.78);
-      --dl-hover-bd: rgba(22, 28, 36, 0.16);
-      --dl-tag: rgba(24, 30, 38, 0.76);
-      --dl-btn-bg: rgba(22, 28, 36, 0.08);
-      --dl-btn-fg: #182028;
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
     }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: transparent !important;
-      font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      background: transparent;
+      font-family: var(--dl-sans);
+      -webkit-font-smoothing: antialiased;
     }
+
+    /* 外层悬浮容器：永远锁定 152px 纯净高度，绝不改窗体尺寸，彻底零闪烁 */
     .dl-wrap {
       position: relative;
       width: 100%;
@@ -49,373 +55,948 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 36px 26px 12px;
-      border-radius: 22px;
-      transition: background-color 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+      padding: 46px 26px 14px;
+      border-radius: 20px;
       border: 1px solid transparent;
+      background: rgba(10, 15, 22, 0);
       cursor: grab;
+      transition: background 180ms ease, border-color 180ms ease;
     }
+
+    body:not(.is-locked) .dl-wrap:hover,
+    body.is-dragging .dl-wrap,
+    body.is-resizing .dl-wrap,
+    body.is-color-open .dl-wrap {
+      background: rgba(10, 15, 22, 0.14);
+      border-color: rgba(244, 234, 218, 0.16);
+    }
+
     body.is-dragging .dl-wrap {
       cursor: grabbing;
-      background: var(--dl-hover-bg);
-      border-color: rgba(243, 196, 133, 0.34);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
     }
+
     body.is-locked .dl-wrap {
       cursor: default;
+      background: transparent !important;
+      border-color: transparent !important;
     }
-    body:not(.is-locked) .dl-wrap:hover {
-      background: var(--dl-hover-bg);
-      border-color: var(--dl-hover-bd);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+
+    /* 左右隐形拉宽手柄（悬停显现 3x24px 细微垂直条） */
+    .dl-edge {
+      position: absolute;
+      top: 18px;
+      bottom: 18px;
+      width: 12px;
+      z-index: 6;
+      cursor: ew-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 160ms ease;
     }
-    .dl-bar {
+
+    .dl-edge-l { left: 2px; }
+    .dl-edge-r { right: 2px; }
+
+    .dl-edge::after {
+      content: "";
+      width: 3px;
+      height: 24px;
+      border-radius: 99px;
+      background: rgba(244, 234, 218, 0.44);
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.36);
+      transition: height 140ms ease, background 140ms ease;
+    }
+
+    body:not(.is-locked) .dl-wrap:hover .dl-edge,
+    body.is-resizing .dl-edge {
+      opacity: 1;
+    }
+
+    .dl-edge:hover::after,
+    body.is-resizing .dl-edge::after {
+      height: 34px;
+      background: rgba(246, 226, 190, 0.78);
+    }
+
+    body.is-locked .dl-edge {
+      display: none;
+    }
+
+    /* 顶部居中统一深炭黑微浮岛控条 */
+    .dl-island {
       position: absolute;
       top: 8px;
-      left: 16px;
-      right: 16px;
-      height: 28px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(-4px);
-      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body:not(.is-locked) .dl-wrap:hover .dl-bar,
-    body.is-dragging .dl-bar {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
-    .dl-drag-hint {
-      flex: 1 1 auto;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-    }
-    .dl-grip {
-      font-size: 11px;
-      color: #c9a876;
-      letter-spacing: -1px;
-      flex: none;
-    }
-    .dl-track-tag {
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--dl-tag);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      letter-spacing: 0.03em;
-    }
-    .dl-controls {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      flex: none;
-    }
-    .dl-btn {
-      border: 0;
-      height: 24px;
-      min-width: 24px;
+      left: 50%;
+      transform: translate(-50%, -6px) scale(0.96);
+      height: 32px;
       padding: 0 7px;
       border-radius: 999px;
-      background: var(--dl-btn-bg);
-      color: var(--dl-btn-fg);
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
+      background: rgba(15, 19, 25, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 12;
+    }
+
+    body:not(.is-locked) .dl-wrap:hover .dl-island,
+    body.is-dragging .dl-island,
+    body.is-resizing .dl-island,
+    body.is-color-open .dl-island {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, 0) scale(1);
+    }
+
+    body.is-locked .dl-island {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .dl-sep {
+      width: 1px;
+      height: 13px;
+      margin: 0 4px;
+      background: rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .dl-btn {
+      height: 26px;
+      min-width: 26px;
+      border-radius: 999px;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: rgba(242, 238, 231, 0.86);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background-color 140ms ease, color 140ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 140ms ease, color 140ms ease, transform 160ms ease;
     }
+
     .dl-btn:hover {
-      background: rgba(201, 168, 118, 0.28);
-      color: var(--dl-hi);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .dl-btn:active {
+      transform: scale(0.92);
+    }
+
+    .dl-btn.is-play {
+      background: rgba(244, 238, 228, 0.13);
+      color: #ffffff;
+    }
+
+    .dl-btn.is-play:hover {
+      background: rgba(244, 238, 228, 0.22);
+    }
+
+    .dl-btn.is-txt {
+      height: 24px;
+      min-width: 24px;
+      padding: 0 6px;
+      font-family: var(--dl-sans);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    /* 自选颜色精巧圆环按钮（实时展示已唱色） */
+    .dl-color-ring {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--dl-played-col);
+      border: 1.5px solid rgba(255, 255, 255, 0.78);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .dl-color-btn:hover .dl-color-ring {
+      transform: scale(1.12);
+      border-color: #ffffff;
+    }
+
+    .dl-color-btn.is-custom .dl-color-ring,
+    body.is-color-open .dl-color-btn .dl-color-ring {
+      box-shadow: 0 0 0 1.5px rgba(246, 214, 152, 0.78), 0 0 8px rgba(246, 214, 152, 0.32);
+    }
+
+    #dl-font.is-serif-glyph {
+      font-family: var(--dl-serif);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .dl-btn.is-active {
+      background: rgba(244, 220, 178, 0.18);
+      color: #f6e2be;
+    }
+
+    .dl-btn.is-active:hover {
+      background: rgba(244, 220, 178, 0.26);
+      color: #fff2d8;
+    }
+
+    .dl-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      display: block;
+    }
+
+    .dl-btn.dl-close svg {
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     .dl-btn.dl-close:hover {
+      background: rgba(232, 92, 86, 0.24);
+      color: #ffd5d2;
+    }
+    .dl-btn.dl-close:hover svg {
       transform: rotate(90deg);
     }
-    /* 锁定穿透态原位解锁胶囊 */
-    .dl-unlock-pill {
+
+    /* 锁定态悬停双键微浮标 */
+    .dl-lock-pill {
       position: absolute;
-      top: 6px;
+      top: 8px;
       left: 50%;
-      transform: translateX(-50%) translateY(-4px);
-      height: 26px;
-      padding: 0 12px;
+      transform: translate(-50%, -6px) scale(0.96);
+      height: 30px;
+      padding: 0 4px;
       border-radius: 999px;
-      border: 1px solid rgba(243, 196, 133, 0.42);
-      background: rgba(12, 20, 30, 0.84);
-      color: #f6e2c2;
-      font-size: 11px;
+      background: rgba(15, 19, 25, 0.90);
+      border: 1px solid rgba(242, 218, 178, 0.30);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease, transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 20;
+    }
+
+    body.is-locked.lock-hover .dl-lock-pill {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, 0) scale(1);
+    }
+
+    .dl-unlock-btn {
+      height: 22px;
+      padding: 0 8px 0 7px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: #f6e2be;
+      font-family: var(--dl-sans);
+      font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.03em;
       display: inline-flex;
       align-items: center;
       gap: 5px;
       cursor: pointer;
-      opacity: 0;
-      pointer-events: none;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
-      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
-      z-index: 10;
-    }
-    body.is-locked.show-unlock .dl-unlock-pill {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateX(-50%) translateY(0);
-    }
-    .dl-unlock-pill:hover {
-      background: rgba(243, 196, 133, 0.26);
-      color: #fff;
+      transition: background 140ms ease, color 140ms ease;
     }
 
+    .dl-unlock-btn:hover {
+      background: rgba(244, 220, 178, 0.16);
+      color: #fff4df;
+    }
+
+    .dl-unlock-btn svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .dl-lock-close {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 0;
+      padding: 0;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(244, 238, 228, 0.86);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .dl-lock-close svg {
+      width: 11px;
+      height: 11px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dl-lock-close:hover {
+      background: rgba(232, 92, 86, 0.28);
+      color: #ffd5d2;
+    }
+
+    .dl-lock-close:hover svg {
+      transform: rotate(90deg);
+    }
+
+    .dl-toast {
+      position: absolute;
+      bottom: 8px;
+      right: 16px;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(15, 19, 25, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(244, 236, 222, 0.90);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      display: inline-flex;
+      align-items: center;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 150ms ease, transform 150ms ease;
+      z-index: 15;
+    }
+
+    .dl-toast.is-show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ===== 主流三层零白边叠字 60fps 精准逐字染色 + 双槽柔滑交叉切行 ===== */
     .dl-lines {
       width: 100%;
-      text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 5px;
-      overflow: hidden;
-      pointer-events: none;
+      justify-content: center;
+      gap: 6px;
+      text-align: center;
+      overflow: visible;
     }
+
+    .dl-cur-stage {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+    }
+
     .dl-cur {
-      max-width: none;
       display: inline-flex;
+      flex-wrap: nowrap;
       align-items: baseline;
       justify-content: center;
-      flex-wrap: nowrap;
-      overflow: visible;
-      font-size: calc(var(--dl-size) * var(--dl-fit, 1));
-      font-weight: 700;
-      line-height: 1.3;
-      letter-spacing: 0.03em;
-      padding: 3px 4px 1px;
       white-space: pre;
+      font-family: var(--dl-sans);
+      font-size: calc(var(--dl-size) * var(--dl-fit));
+      font-weight: 700;
+      letter-spacing: 0.035em;
+      line-height: 1.26;
+      max-width: 100%;
+      padding: 4px 12px;
+      will-change: transform, opacity;
     }
+
+    html[data-font="serif"] .dl-cur {
+      font-family: var(--dl-serif);
+      font-weight: 700;
+      letter-spacing: 0.055em;
+    }
+
     .dl-cur.is-entering {
-      animation: dlLineRise 270ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: dlLineIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
-    @keyframes dlLineRise {
-      0% {
-        opacity: 0.16;
-        transform: translateY(9px) scale(0.985);
-        filter: blur(2.5px);
-      }
-      100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-        filter: blur(0);
-      }
+
+    .dl-cur-ghost {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      transform: translateX(-50%);
+      pointer-events: none;
+      animation: dlLineOut 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
-    /* 双层 GPU clip-path 卡拉OK字块：底层保清晰描边，顶层 60fps 丝滑扫光 + 弹性微抬升 */
+
     .dl-w {
       position: relative;
       display: inline-block;
-      color: var(--dl-base);
-      text-shadow:
-        0 2px 9px var(--dl-stroke),
-        0 0 2px var(--dl-stroke),
-        1px 1px 0 var(--dl-stroke),
-        -1px -1px 0 var(--dl-stroke);
-      transform: translateY(var(--lift, 0px));
-      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
-      will-change: transform;
+      white-space: pre;
     }
-    .dl-w-hi {
+
+    .dl-w::before {
+      content: attr(data-t);
       position: absolute;
-      inset: 0;
-      color: var(--dl-hi);
-      text-shadow:
-        0 0 12px var(--dl-hi-glow),
-        0 2px 8px var(--dl-stroke),
-        1px 1px 0 var(--dl-stroke),
-        -1px -1px 0 var(--dl-stroke);
-      clip-path: inset(0 var(--clip, 100%) 0 0);
+      left: 0;
+      top: 0;
+      white-space: pre;
+      color: transparent;
+      text-shadow: var(--dl-base-shadow);
       pointer-events: none;
+      z-index: 0;
+    }
+
+    .dl-w-base {
+      position: relative;
+      display: inline-block;
+      color: var(--dl-base-col);
+      clip-path: inset(-4px -4px -4px var(--clip-l, 0%));
+      opacity: var(--base-op, 1);
+      z-index: 1;
       will-change: clip-path;
     }
+
+    .dl-w-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: inline-block;
+      white-space: pre;
+      pointer-events: none;
+      background-image: linear-gradient(
+        180deg,
+        var(--dl-fill-top) 0%,
+        var(--dl-fill-mid) 54%,
+        var(--dl-fill-bot) 100%
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: var(--dl-fill-glow);
+      clip-path: inset(-16px var(--clip-r, 100%) -16px -16px);
+      opacity: var(--fill-op, 0);
+      z-index: 2;
+      will-change: clip-path;
+    }
+
+    .dl-cur.is-line-plain .dl-w-base {
+      opacity: 0;
+    }
+    .dl-cur.is-line-plain .dl-w-fill {
+      clip-path: none;
+      opacity: 1;
+    }
+
     .dl-sub {
+      font-size: clamp(12px, calc(var(--dl-size) * 0.46), 17px);
+      font-weight: 520;
+      letter-spacing: 0.03em;
+      line-height: 1.35;
       max-width: 96%;
-      font-size: calc(var(--dl-size) * 0.50);
-      font-weight: 500;
-      line-height: 1.28;
-      letter-spacing: 0.02em;
-      color: var(--dl-sub);
-      text-shadow:
-        0 1px 8px var(--dl-stroke),
-        0 0 2px var(--dl-stroke),
-        0.5px 0.5px 0 var(--dl-stroke);
+      padding: 4px 16px 10px;
+      margin: -6px 0 -8px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-height: 24px;
+      color: var(--dl-sub-col);
+      text-shadow: var(--dl-sub-shadow);
     }
+
+    body.is-single-line .dl-sub {
+      display: none;
+    }
+
+    .dl-sub:empty {
+      display: none;
+    }
+
     .dl-sub.is-entering {
-      animation: dlSubFade 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: dlSubIn 210ms cubic-bezier(0.22, 1, 0.36, 1) 30ms both;
     }
-    @keyframes dlSubFade {
-      0% { opacity: 0.15; transform: translateY(5px); }
-      100% { opacity: 1; transform: translateY(0); }
+
+    @keyframes dlLineIn {
+      from { opacity: 0; transform: translate3d(0, 7px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
-    .dl-sub:empty { display: none; }
+
+    @keyframes dlLineOut {
+      from { opacity: 1; transform: translate3d(-50%, 0, 0); }
+      to { opacity: 0; transform: translate3d(-50%, -7px, 0); }
+    }
+
+    @keyframes dlSubIn {
+      from { opacity: 0; transform: translate3d(0, 4px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
   </style>
 </head>
 <body>
   <div class="dl-wrap" id="dl-wrap">
-    <button type="button" class="dl-unlock-pill" id="dl-unlock" aria-label="点击解锁桌面歌词穿透">🔓 点击解锁</button>
-    <div class="dl-bar">
-      <div class="dl-drag-hint">
-        <span class="dl-grip" aria-hidden="true">⋮⋮</span>
-        <span class="dl-track-tag" id="dl-track">AUREEL · 按住拖动位置</span>
-      </div>
-      <div class="dl-controls">
-        <button type="button" class="dl-btn" id="dl-prev" data-hint="上一首" aria-label="上一首">⏮</button>
-        <button type="button" class="dl-btn" id="dl-play" data-hint="播放 / 暂停" aria-label="播放 / 暂停">▶</button>
-        <button type="button" class="dl-btn" id="dl-next" data-hint="下一首" aria-label="下一首">⏭</button>
-        <button type="button" class="dl-btn" id="dl-ink" data-hint="切换白字 / 黑字（适配深浅壁纸）" aria-label="切换黑白字">◐</button>
-        <button type="button" class="dl-btn" id="dl-smaller" data-hint="缩小字号" aria-label="缩小字号">A-</button>
-        <button type="button" class="dl-btn" id="dl-bigger" data-hint="放大字号" aria-label="放大字号">A+</button>
-        <button type="button" class="dl-btn" id="dl-lock" data-hint="锁定穿透（悬停顶部胶囊可解锁）" aria-label="锁定穿透">🔒</button>
-        <button type="button" class="dl-btn dl-close" id="dl-close" data-hint="关闭桌面歌词" aria-label="关闭桌面歌词">×</button>
-      </div>
+    <div class="dl-edge dl-edge-l" id="dl-edge-l" aria-label="向左拉伸宽度"></div>
+    <div class="dl-edge dl-edge-r" id="dl-edge-r" aria-label="向右拉伸宽度"></div>
+
+    <!-- 统一深炭黑悬浮微浮岛 -->
+    <div class="dl-island" id="dl-island" role="toolbar" aria-label="桌面歌词控制栏">
+      <button type="button" class="dl-btn" id="dl-prev" aria-label="上一首">
+        <svg viewBox="0 0 16 16"><rect x="3.2" y="3.8" width="1.6" height="8.4" rx="0.8" fill="currentColor" stroke="none"/><path d="M12.6 3.9L6.1 8l6.5 4.1V3.9z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="dl-btn is-play" id="dl-play" aria-label="播放 / 暂停">
+        <svg viewBox="0 0 16 16" id="dl-play-svg"><path d="M5 3.6l7.5 4.4L5 12.4V3.6z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="dl-btn" id="dl-next" aria-label="下一首">
+        <svg viewBox="0 0 16 16"><rect x="11.2" y="3.8" width="1.6" height="8.4" rx="0.8" fill="currentColor" stroke="none"/><path d="M3.4 3.9L9.9 8l-6.5 4.1V3.9z" fill="currentColor" stroke="none"/></svg>
+      </button>
+
+      <span class="dl-sep"></span>
+
+      <button type="button" class="dl-btn" id="dl-ink" aria-label="切换白字 / 墨字" title="一键白字 / 墨字">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2"/><path d="M8 2.8a5.2 5.2 0 0 1 0 10.4Z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="dl-btn dl-color-btn" id="dl-color" aria-label="自定义歌词双色" aria-expanded="false" title="自定义歌词颜色">
+        <span class="dl-color-ring" id="dl-color-ring"></span>
+      </button>
+      <button type="button" class="dl-btn is-txt" id="dl-smaller" aria-label="缩小字号">A-</button>
+      <button type="button" class="dl-btn is-txt" id="dl-bigger" aria-label="放大字号">A+</button>
+      <button type="button" class="dl-btn is-txt" id="dl-dual" aria-label="切换双行 / 单行">双</button>
+      <button type="button" class="dl-btn is-txt" id="dl-font" aria-label="切换无衬线黑体 / 宋体">黑</button>
+
+      <span class="dl-sep"></span>
+
+      <button type="button" class="dl-btn" id="dl-lock" aria-label="锁定穿透">
+        <svg viewBox="0 0 16 16"><rect x="3.5" y="7.2" width="9" height="6.2" rx="1.8"/><path d="M5.5 7.2V5.3a2.5 2.5 0 0 1 5 0v1.9"/></svg>
+      </button>
+      <button type="button" class="dl-btn dl-close" id="dl-close" aria-label="关闭桌面歌词">
+        <svg viewBox="0 0 16 16"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>
+      </button>
     </div>
-    <div class="dl-lines">
-      <div class="dl-cur" id="dl-cur"></div>
+
+    <!-- 锁定态悬停双键微浮标：支持就地解锁或一键关闭 -->
+    <div class="dl-lock-pill" id="dl-lock-pill" role="toolbar" aria-label="锁定歌词快捷操作">
+      <button type="button" class="dl-unlock-btn" id="dl-unlock" aria-label="解锁桌面歌词">
+        <svg viewBox="0 0 16 16"><rect x="3.2" y="7.4" width="9.2" height="6" rx="1.8"/><path d="M5.4 7.4V5.1a2.4 2.4 0 0 1 4.6-0.9"/></svg>
+        <span>解锁</span>
+      </button>
+      <span class="dl-sep" style="margin:0 1px"></span>
+      <button type="button" class="dl-lock-close" id="dl-lock-close" aria-label="关闭桌面歌词">
+        <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+      </button>
+    </div>
+
+    <div class="dl-lines" id="dl-lines">
+      <div class="dl-cur-stage" id="dl-cur-stage">
+        <div class="dl-cur" id="dl-cur"></div>
+      </div>
       <div class="dl-sub" id="dl-sub"></div>
     </div>
+
+    <div class="dl-toast" id="dl-toast" aria-live="polite"></div>
   </div>
+
   <script>
     const api = window.__WALNUT_LYRICS__;
     const wrapEl = document.getElementById("dl-wrap");
+    const edgeL = document.getElementById("dl-edge-l");
+    const edgeR = document.getElementById("dl-edge-r");
+    const lockPillEl = document.getElementById("dl-lock-pill");
     const unlockBtn = document.getElementById("dl-unlock");
+    const lockCloseBtn = document.getElementById("dl-lock-close");
+    const curStageEl = document.getElementById("dl-cur-stage");
     const curEl = document.getElementById("dl-cur");
     const subEl = document.getElementById("dl-sub");
-    const trackEl = document.getElementById("dl-track");
     const playBtn = document.getElementById("dl-play");
+    const playSvg = document.getElementById("dl-play-svg");
     const inkBtn = document.getElementById("dl-ink");
+    const colorBtn = document.getElementById("dl-color");
+    const dualBtn = document.getElementById("dl-dual");
+    const fontBtn = document.getElementById("dl-font");
+    const toastEl = document.getElementById("dl-toast");
+
+    const ICON_PLAY = '<path d="M5 3.6l7.5 4.4L5 12.4V3.6z" fill="currentColor" stroke="none"/>';
+    const ICON_PAUSE = '<rect x="4.5" y="3.6" width="2.4" height="8.8" rx="1" fill="currentColor" stroke="none"/><rect x="9.1" y="3.6" width="2.4" height="8.8" rx="1" fill="currentColor" stroke="none"/>';
+
+    const DEFAULT_BASE_LIGHT = "#ffffff";
+    const DEFAULT_BASE_DARK = "#1b2028";
+    const DEFAULT_PLAYED_LIGHT = "#f4c46b";
+    const DEFAULT_PLAYED_DARK = "#c97b1e";
 
     let isLocked = false;
+    let colorOpen = false;
     let isDragging = false;
-    let tempInteractive = false;
-    let baseTrackTag = "AUREEL · 按住拖动位置";
+    let dragPid = -1;
+    let dragRaf = 0;
+    let dragPendingX = 0;
+    let dragPendingY = 0;
 
-    let fontSize = Number(localStorage.getItem("walnut_dl_font_size") || 29);
+    let isResizing = false;
+    let resizePid = -1;
+    let resizeRaf = 0;
+    let resizePendingX = 0;
+    let resizeEdgeEl = null;
+
+    let toastTimer = 0;
+    const showToast = (msg) => {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.classList.add("is-show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove("is-show");
+      }, 950);
+    };
+
+    const isValidHex = (hex) => /^#[0-9a-f]{6}$/i.test(String(hex || "").trim());
+    const hexToRgb = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const rgbToHex = (r, g, b) =>
+      "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+    const mixRgb = (a, b, t) => [
+      Math.round(a[0] + (b[0] - a[0]) * t),
+      Math.round(a[1] + (b[1] - a[1]) * t),
+      Math.round(a[2] + (b[2] - a[2]) * t),
+    ];
+
+    let fontSize = Number(localStorage.getItem("walnut_dl_font_size") || 30);
     const fitCurrentLineScale = () => {
       curEl.style.setProperty("--dl-fit", "1");
-      const avail = Math.max(120, (curEl.parentElement?.clientWidth || window.innerWidth) - 12);
+      const avail = Math.max(140, (curStageEl?.clientWidth || window.innerWidth) - 24);
       const needed = curEl.scrollWidth;
       if (needed > avail && needed > 0) {
-        const ratio = Math.max(0.56, Math.min(1, avail / needed));
+        const ratio = Math.max(0.52, Math.min(1, avail / needed));
         curEl.style.setProperty("--dl-fit", ratio.toFixed(3));
       }
     };
-    const applyFontSize = () => {
-      fontSize = Math.max(18, Math.min(44, fontSize));
+    const applyFontSize = (silent = false) => {
+      fontSize = Math.max(18, Math.min(48, Math.round(fontSize)));
       document.documentElement.style.setProperty("--dl-size", fontSize + "px");
       try { localStorage.setItem("walnut_dl_font_size", String(fontSize)); } catch {}
       requestAnimationFrame(fitCurrentLineScale);
+      if (!silent) showToast(`${fontSize} px`);
     };
-    applyFontSize();
-    window.addEventListener("resize", () => requestAnimationFrame(fitCurrentLineScale));
+    applyFontSize(true);
 
     let inkMode = localStorage.getItem("walnut_dl_ink") === "dark" ? "dark" : "light";
-    const applyInkMode = () => {
-      document.documentElement.dataset.ink = inkMode;
-      inkBtn.textContent = inkMode === "light" ? "○" : "●";
-      inkBtn.setAttribute("data-hint", inkMode === "light" ? "当前白字 · 点击切换黑字（浅色壁纸）" : "当前黑字 · 点击切换白字（深色壁纸）");
-      try { localStorage.setItem("walnut_dl_ink", inkMode); } catch {}
-    };
-    applyInkMode();
+    let customPlayed = (() => {
+      const v = localStorage.getItem("walnut_dl_played_color") || localStorage.getItem("walnut_dl_custom_color") || "";
+      return isValidHex(v) ? v.toLowerCase() : "";
+    })();
+    let customUnplayed = (() => {
+      const v = localStorage.getItem("walnut_dl_unplayed_color") || "";
+      return isValidHex(v) ? v.toLowerCase() : "";
+    })();
 
-    // 主进程 120Hz 原生 DIP 拖拽
-    wrapEl.addEventListener("mousedown", (e) => {
+    const getPlayedHex = () => customPlayed || (inkMode === "dark" ? DEFAULT_PLAYED_DARK : DEFAULT_PLAYED_LIGHT);
+    const getUnplayedHex = () => customUnplayed || (inkMode === "dark" ? DEFAULT_BASE_DARK : DEFAULT_BASE_LIGHT);
+
+    const applyColorPalette = (silent = false, toastLabel = "") => {
+      const playedHex = getPlayedHex();
+      const baseHex = getUnplayedHex();
+      const pRgb = hexToRgb(playedHex) || [244, 196, 107];
+      const bRgb = hexToRgb(baseHex) || [255, 255, 255];
+      const pLum = (0.299 * pRgb[0] + 0.587 * pRgb[1] + 0.114 * pRgb[2]) / 255;
+      const bLum = (0.299 * bRgb[0] + 0.587 * bRgb[1] + 0.114 * bRgb[2]) / 255;
+
+      const topRgb = pLum < 0.16 ? mixRgb(pRgb, [255, 255, 255], 0.14) : mixRgb(pRgb, [255, 255, 255], 0.24);
+      const botRgb = pLum > 0.94 ? mixRgb(pRgb, [224, 214, 198], 0.30) : mixRgb(pRgb, [0, 0, 0], 0.14);
+
+      const rootStyle = document.documentElement.style;
+      document.documentElement.dataset.ink = inkMode;
+
+      rootStyle.setProperty("--dl-base-col", baseHex);
+      if (bLum < 0.16) {
+        rootStyle.setProperty(
+          "--dl-base-shadow",
+          "0 0 1.4px rgba(255, 255, 255, 0.88), 1px 0 0.8px rgba(255, 255, 255, 0.68), -1px 0 0.8px rgba(255, 255, 255, 0.68), 0 1px 1.2px rgba(255, 255, 255, 0.72)",
+        );
+        rootStyle.setProperty("--dl-sub-col", `rgba(${bRgb[0]}, ${bRgb[1]}, ${bRgb[2]}, 0.80)`);
+        rootStyle.setProperty("--dl-sub-shadow", "0 0 1.2px rgba(255, 255, 255, 0.85), 0 1px 2px rgba(255, 255, 255, 0.56)");
+      } else {
+        rootStyle.setProperty(
+          "--dl-base-shadow",
+          "0 0 1.6px rgba(0, 0, 0, 0.90), 1px 0 1px rgba(0, 0, 0, 0.72), -1px 0 1px rgba(0, 0, 0, 0.72), 0 1px 1px rgba(0, 0, 0, 0.78), 0 -1px 1px rgba(0, 0, 0, 0.50), 0 2px 6px rgba(0, 0, 0, 0.44)",
+        );
+        rootStyle.setProperty("--dl-sub-col", `rgba(${bRgb[0]}, ${bRgb[1]}, ${bRgb[2]}, 0.86)`);
+        rootStyle.setProperty("--dl-sub-shadow", "0 0 1.4px rgba(0, 0, 0, 0.88), 0 1px 4px rgba(0, 0, 0, 0.56)");
+      }
+
+      rootStyle.setProperty("--dl-played-col", playedHex);
+      rootStyle.setProperty("--dl-fill-top", rgbToHex(topRgb[0], topRgb[1], topRgb[2]));
+      rootStyle.setProperty("--dl-fill-mid", playedHex);
+      rootStyle.setProperty("--dl-fill-bot", rgbToHex(botRgb[0], botRgb[1], botRgb[2]));
+      if (pLum < 0.14) {
+        rootStyle.setProperty("--dl-fill-glow", "none");
+      } else if (bLum < 0.16) {
+        rootStyle.setProperty(
+          "--dl-fill-glow",
+          `drop-shadow(0 0 4px rgba(${pRgb[0]}, ${pRgb[1]}, ${pRgb[2]}, 0.12))`,
+        );
+      } else {
+        const glowAlpha = pLum > 0.72 ? 0.22 : 0.28;
+        rootStyle.setProperty(
+          "--dl-fill-glow",
+          `drop-shadow(0 0 5px rgba(${pRgb[0]}, ${pRgb[1]}, ${pRgb[2]}, ${glowAlpha}))`,
+        );
+      }
+
+      inkBtn.classList.toggle("is-active", inkMode === "dark" && !customUnplayed);
+      colorBtn.classList.toggle("is-custom", Boolean(customPlayed || customUnplayed));
+
+      try {
+        localStorage.setItem("walnut_dl_ink", inkMode);
+        if (customPlayed) localStorage.setItem("walnut_dl_played_color", customPlayed);
+        else localStorage.removeItem("walnut_dl_played_color");
+        if (customUnplayed) localStorage.setItem("walnut_dl_unplayed_color", customUnplayed);
+        else localStorage.removeItem("walnut_dl_unplayed_color");
+        localStorage.removeItem("walnut_dl_custom_color");
+      } catch {}
+
+      if (!silent && toastLabel) showToast(toastLabel);
+    };
+
+    applyColorPalette(true);
+
+    colorBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isLocked) return;
+      api?.toggleColorPanel({ customPlayed, customUnplayed, inkMode });
+    });
+
+    api?.onColorOpenState((open) => {
+      colorOpen = Boolean(open);
+      document.body.classList.toggle("is-color-open", colorOpen);
+      colorBtn.setAttribute("aria-expanded", String(colorOpen));
+    });
+
+    api?.onColorApply((patch) => {
+      if (!patch || typeof patch !== "object") return;
+      if (typeof patch.inkMode === "string") inkMode = patch.inkMode === "dark" ? "dark" : "light";
+      if (typeof patch.customPlayed === "string") customPlayed = isValidHex(patch.customPlayed) ? patch.customPlayed.toLowerCase() : "";
+      if (typeof patch.customUnplayed === "string") customUnplayed = isValidHex(patch.customUnplayed) ? patch.customUnplayed.toLowerCase() : "";
+      const label = typeof patch.toastLabel === "string" ? patch.toastLabel : "";
+      applyColorPalette(!label, label);
+    });
+
+    let dualLine = localStorage.getItem("walnut_dl_dual") !== "0";
+    const applyDualLine = (silent = false) => {
+      document.body.classList.toggle("is-single-line", !dualLine);
+      dualBtn.classList.toggle("is-active", dualLine);
+      dualBtn.textContent = dualLine ? "双" : "单";
+      try { localStorage.setItem("walnut_dl_dual", dualLine ? "1" : "0"); } catch {}
+      if (!silent) showToast(dualLine ? "双行" : "单行");
+    };
+    applyDualLine(true);
+
+    let fontStyle = localStorage.getItem("walnut_dl_font") === "serif" ? "serif" : "sans";
+    const applyFontStyle = (silent = false) => {
+      const isSerif = fontStyle === "serif";
+      document.documentElement.dataset.font = fontStyle;
+      fontBtn.classList.toggle("is-active", isSerif);
+      fontBtn.classList.toggle("is-serif-glyph", isSerif);
+      fontBtn.textContent = isSerif ? "宋" : "黑";
+      try { localStorage.setItem("walnut_dl_font", fontStyle); } catch {}
+      requestAnimationFrame(fitCurrentLineScale);
+      if (!silent) showToast(isSerif ? "宋体" : "黑体");
+    };
+    applyFontStyle(true);
+
+    const reportLockPill = () => {
+      if (!lockPillEl || !api?.reportLockPillRect) return;
+      const r = lockPillEl.getBoundingClientRect();
+      if (r.width > 10 && r.height > 10) {
+        api.reportLockPillRect({
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        });
+      }
+    };
+    window.addEventListener("resize", () => {
+      requestAnimationFrame(() => {
+        fitCurrentLineScale();
+        reportLockPill();
+      });
+    });
+    requestAnimationFrame(reportLockPill);
+
+    wrapEl.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || isLocked) return;
-      if (e.target.closest("button")) return;
+      if (e.target.closest("button") || e.target.closest(".dl-edge")) return;
       e.preventDefault();
       isDragging = true;
+      dragPid = e.pointerId;
       document.body.classList.add("is-dragging");
-      api?.startDrag();
+      try { wrapEl.setPointerCapture(e.pointerId); } catch {}
+      api?.startDrag(Math.round(e.screenX), Math.round(e.screenY));
     });
+
+    wrapEl.addEventListener("pointermove", (e) => {
+      if (!isDragging || e.pointerId !== dragPid) return;
+      dragPendingX = Math.round(e.screenX);
+      dragPendingY = Math.round(e.screenY);
+      if (!dragRaf) {
+        dragRaf = requestAnimationFrame(() => {
+          dragRaf = 0;
+          if (isDragging) api?.moveDrag(dragPendingX, dragPendingY);
+        });
+      }
+    });
+
     const endDrag = () => {
       if (!isDragging) return;
       isDragging = false;
+      if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+      try { if (dragPid >= 0) wrapEl.releasePointerCapture(dragPid); } catch {}
+      dragPid = -1;
       document.body.classList.remove("is-dragging");
       api?.endDrag();
     };
-    window.addEventListener("mouseup", endDrag);
-    window.addEventListener("blur", endDrag);
+    wrapEl.addEventListener("pointerup", endDrag);
+    wrapEl.addEventListener("pointercancel", endDrag);
+    window.addEventListener("blur", () => {
+      endDrag();
+      endResize();
+    });
 
-    // 锁定穿透态顶部居中原位解锁胶囊
-    const setUnlockInteractive = (on) => {
-      document.body.classList.toggle("show-unlock", on);
-      if (tempInteractive !== on) {
-        tempInteractive = on;
-        api?.setTempInteractive(on);
-      }
+    const bindResizeEdge = (el, edge) => {
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || isLocked) return;
+        e.preventDefault();
+        e.stopPropagation();
+        isResizing = true;
+        resizePid = e.pointerId;
+        resizeEdgeEl = el;
+        document.body.classList.add("is-resizing");
+        try { el.setPointerCapture(e.pointerId); } catch {}
+        api?.startResize(edge, Math.round(e.screenX));
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!isResizing || e.pointerId !== resizePid) return;
+        resizePendingX = Math.round(e.screenX);
+        if (!resizeRaf) {
+          resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            if (isResizing) api?.moveResize(resizePendingX);
+          });
+        }
+      });
     };
-    window.addEventListener("mousemove", (e) => {
-      if (!isLocked) return;
-      const rect = unlockBtn.getBoundingClientRect();
-      const inPill =
-        e.clientX >= rect.left - 12 &&
-        e.clientX <= rect.right + 12 &&
-        e.clientY >= 0 &&
-        e.clientY <= rect.bottom + 10;
-      setUnlockInteractive(inPill);
-    });
-    document.addEventListener("mouseleave", () => {
-      if (isLocked) setUnlockInteractive(false);
-    });
-    unlockBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      setUnlockInteractive(false);
-      api?.setLocked(false);
+    bindResizeEdge(edgeL, "left");
+    bindResizeEdge(edgeR, "right");
+
+    const endResize = () => {
+      if (!isResizing) return;
+      isResizing = false;
+      if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+      try { if (resizeEdgeEl && resizePid >= 0) resizeEdgeEl.releasePointerCapture(resizePid); } catch {}
+      resizePid = -1;
+      resizeEdgeEl = null;
+      document.body.classList.remove("is-resizing");
+      api?.endResize();
+      requestAnimationFrame(() => {
+        fitCurrentLineScale();
+        reportLockPill();
+      });
+    };
+    edgeL.addEventListener("pointerup", endResize);
+    edgeL.addEventListener("pointercancel", endResize);
+    edgeR.addEventListener("pointerup", endResize);
+    edgeR.addEventListener("pointercancel", endResize);
+
+    wrapEl.addEventListener("wheel", (e) => {
+      if (isLocked) return;
+      e.preventDefault();
+      fontSize += e.deltaY < 0 ? 2 : -2;
+      applyFontSize(false);
+    }, { passive: false });
+
+    wrapEl.addEventListener("dblclick", (e) => {
+      if (isLocked) return;
+      if (e.target.closest("button") || e.target.closest(".dl-edge")) return;
+      api?.sendAction("toggle-play");
     });
 
     document.getElementById("dl-prev").addEventListener("click", () => api?.sendAction("prev"));
     playBtn.addEventListener("click", () => api?.sendAction("toggle-play"));
     document.getElementById("dl-next").addEventListener("click", () => api?.sendAction("next"));
     inkBtn.addEventListener("click", () => {
+      customUnplayed = "";
       inkMode = inkMode === "light" ? "dark" : "light";
-      applyInkMode();
-      trackEl.textContent = inkBtn.getAttribute("data-hint") || baseTrackTag;
+      applyColorPalette(false, inkMode === "light" ? "白底字" : "墨底字");
     });
-    document.getElementById("dl-smaller").addEventListener("click", () => { fontSize -= 2; applyFontSize(); });
-    document.getElementById("dl-bigger").addEventListener("click", () => { fontSize += 2; applyFontSize(); });
-    document.getElementById("dl-lock").addEventListener("click", () => api?.setLocked(true));
+    document.getElementById("dl-smaller").addEventListener("click", () => { fontSize -= 2; applyFontSize(false); });
+    document.getElementById("dl-bigger").addEventListener("click", () => { fontSize += 2; applyFontSize(false); });
+    dualBtn.addEventListener("click", () => {
+      dualLine = !dualLine;
+      applyDualLine(false);
+    });
+    fontBtn.addEventListener("click", () => {
+      fontStyle = fontStyle === "sans" ? "serif" : "sans";
+      applyFontStyle(false);
+    });
+    document.getElementById("dl-lock").addEventListener("click", () => {
+      reportLockPill();
+      api?.setLocked(true);
+    });
     document.getElementById("dl-close").addEventListener("click", () => api?.close());
 
-    document.querySelectorAll(".dl-btn[data-hint]").forEach((btn) => {
-      btn.addEventListener("mouseenter", () => {
-        trackEl.textContent = btn.getAttribute("data-hint") || baseTrackTag;
-      });
-      btn.addEventListener("mouseleave", () => {
-        trackEl.textContent = baseTrackTag;
-      });
+    unlockBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.body.classList.remove("lock-hover");
+      api?.setLocked(false);
+    });
+    lockCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      api?.close();
     });
 
     api?.onLockState((locked) => {
       isLocked = Boolean(locked);
       document.body.classList.toggle("is-locked", isLocked);
       if (!isLocked) {
-        tempInteractive = false;
-        document.body.classList.remove("show-unlock");
+        document.body.classList.remove("lock-hover");
       } else {
         endDrag();
+        endResize();
+        requestAnimationFrame(reportLockPill);
       }
     });
 
-    // ===== 60fps 逐字卡拉OK / 逐行渐进流光渲染引擎 =====
+    api?.onLockHover((hovered) => {
+      if (!isLocked) {
+        document.body.classList.remove("lock-hover");
+        return;
+      }
+      document.body.classList.toggle("lock-hover", Boolean(hovered));
+      if (hovered) requestAnimationFrame(reportLockPill);
+    });
+
+    // ===== 原生 60fps 主流三层叠字精准逐字染色 + 双槽柔滑交叉切行引擎 =====
     let lyricState = {
       key: "",
       playing: false,
@@ -425,27 +1006,59 @@
       lineEnd: 0,
       words: null,
     };
-    let wordNodes = []; // [{ wrap, hi, s, e }]
+    let wordNodes = [];
+    let isPlainLine = true;
     let rafId = 0;
+
+    function spawnOutgoingGhost() {
+      if (!curEl.textContent || !curEl.textContent.trim()) return;
+      curStageEl.querySelectorAll(".dl-cur-ghost").forEach((n) => n.remove());
+      const ghost = curEl.cloneNode(true);
+      ghost.removeAttribute("id");
+      ghost.classList.remove("is-entering");
+      ghost.classList.add("dl-cur-ghost");
+      const fitVal = curEl.style.getPropertyValue("--dl-fit");
+      if (fitVal) ghost.style.setProperty("--dl-fit", fitVal);
+      curStageEl.appendChild(ghost);
+      const cleanup = () => { if (ghost.isConnected) ghost.remove(); };
+      ghost.addEventListener("animationend", cleanup, { once: true });
+      setTimeout(cleanup, 250);
+    }
 
     function buildWordSpans(text, words, lineStart, lineEnd) {
       curEl.innerHTML = "";
       wordNodes = [];
-      const list = Array.isArray(words) && words.length > 0
+      const hasWordTiming = Array.isArray(words) && words.length > 1;
+      isPlainLine = !hasWordTiming;
+      curEl.classList.toggle("is-line-plain", isPlainLine);
+      const list = hasWordTiming
         ? words
         : [{ t: text || "AUREEL", s: lineStart, e: lineEnd }];
       const frag = document.createDocumentFragment();
       for (const w of list) {
-        const span = document.createElement("span");
-        span.className = "dl-w";
-        span.textContent = w.t;
-        const hi = document.createElement("span");
-        hi.className = "dl-w-hi";
-        hi.setAttribute("aria-hidden", "true");
-        hi.textContent = w.t;
-        span.appendChild(hi);
-        frag.appendChild(span);
-        wordNodes.push({ wrap: span, hi, s: Number(w.s) || 0, e: Number(w.e) || 0 });
+        const token = document.createElement("span");
+        token.className = "dl-w";
+        token.dataset.t = w.t;
+        const base = document.createElement("span");
+        base.className = "dl-w-base";
+        base.textContent = w.t;
+        const fill = document.createElement("span");
+        fill.className = "dl-w-fill";
+        fill.setAttribute("aria-hidden", "true");
+        fill.textContent = w.t;
+        token.appendChild(base);
+        token.appendChild(fill);
+        frag.appendChild(token);
+        wordNodes.push({
+          baseEl: base,
+          fillEl: fill,
+          s: Number(w.s) || 0,
+          e: Number(w.e) || 0,
+          lastClipR: "",
+          lastClipL: "",
+          lastFillOp: "",
+          lastBaseOp: "",
+        });
       }
       curEl.appendChild(frag);
       fitCurrentLineScale();
@@ -458,12 +1071,13 @@
     }
 
     function paintKaraokeFrame() {
-      if (!wordNodes.length) return;
+      if (!wordNodes.length || isPlainLine) return false;
       const nowSec = lyricState.playing
         ? lyricState.audioTime + Math.max(0, (Date.now() - lyricState.sentAt) / 1000)
         : lyricState.audioTime;
 
       const hasTimeline = lyricState.lineEnd > lyricState.lineStart + 0.05;
+      let anyPending = false;
       for (let i = 0; i < wordNodes.length; i++) {
         const node = wordNodes[i];
         let p = 1;
@@ -471,32 +1085,47 @@
           const spanDur = Math.max(0.06, (node.e > node.s ? node.e : lyricState.lineEnd) - node.s);
           p = (nowSec - node.s) / spanDur;
           p = p < 0 ? 0 : p > 1 ? 1 : p;
+          if (p < 1) anyPending = true;
         }
-        const clipRight = ((1 - p) * 100).toFixed(2) + "%";
-        node.hi.style.setProperty("--clip", clipRight);
-        // 逐字微抬升：只在当前正在唱的字（0 < p < 1）或刚唱完的瞬时给出轻盈呼吸浮起
-        const isMultiWord = wordNodes.length > 1;
-        const lift = isMultiWord && p > 0.02 && p < 0.98
-          ? (-2.2 * Math.sin(p * Math.PI)).toFixed(2) + "px"
-          : "0px";
-        node.wrap.style.setProperty("--lift", lift);
+        const fillOp = p <= 0.001 ? "0" : "1";
+        const baseOp = p >= 0.999 ? "0" : "1";
+        const clipR = p <= 0.001 ? "100%" : p >= 0.999 ? "-16px" : ((1 - p) * 100).toFixed(2) + "%";
+        const clipL = p <= 0.001 ? "-4px" : p >= 0.999 ? "100%" : (p * 100).toFixed(2) + "%";
+        if (fillOp !== node.lastFillOp) {
+          node.lastFillOp = fillOp;
+          node.fillEl.style.setProperty("--fill-op", fillOp);
+        }
+        if (baseOp !== node.lastBaseOp) {
+          node.lastBaseOp = baseOp;
+          node.baseEl.style.setProperty("--base-op", baseOp);
+        }
+        if (clipR !== node.lastClipR) {
+          node.lastClipR = clipR;
+          node.fillEl.style.setProperty("--clip-r", clipR);
+        }
+        if (clipL !== node.lastClipL) {
+          node.lastClipL = clipL;
+          node.baseEl.style.setProperty("--clip-l", clipL);
+        }
       }
+      return anyPending;
     }
 
     function tickRaf() {
-      paintKaraokeFrame();
-      if (lyricState.playing) {
-        rafId = requestAnimationFrame(tickRaf);
-      } else {
-        rafId = 0;
-      }
+      rafId = 0;
+      if (!lyricState.playing) return;
+      const stillSweeping = paintKaraokeFrame();
+      if (!stillSweeping) return;
+      rafId = requestAnimationFrame(tickRaf);
     }
 
     function ensureRaf() {
-      paintKaraokeFrame();
-      if (lyricState.playing && !rafId) {
-        rafId = requestAnimationFrame(tickRaf);
-      } else if (!lyricState.playing && rafId) {
+      const stillSweeping = paintKaraokeFrame();
+      if (lyricState.playing && stillSweeping) {
+        if (!rafId) {
+          rafId = requestAnimationFrame(tickRaf);
+        }
+      } else if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
@@ -523,7 +1152,9 @@
       lyricState.words = Array.isArray(p.words) ? p.words : null;
 
       if (lineChanged) {
+        spawnOutgoingGhost();
         buildWordSpans(text, lyricState.words, lyricState.lineStart, lyricState.lineEnd);
+        paintKaraokeFrame();
         replayEnterAnim(curEl);
       }
       if (subEl.textContent !== subText) {
@@ -531,11 +1162,7 @@
         if (subText) replayEnterAnim(subEl);
       }
 
-      baseTrackTag = p.artist ? `${p.title} — ${p.artist}` : (p.title || "AUREEL · 按住拖动位置");
-      if (!document.querySelector(".dl-btn[data-hint]:hover")) {
-        trackEl.textContent = baseTrackTag;
-      }
-      playBtn.textContent = p.playing ? "❚❚" : "▶";
+      playSvg.innerHTML = p.playing ? ICON_PAUSE : ICON_PLAY;
       ensureRaf();
     });
   </script>

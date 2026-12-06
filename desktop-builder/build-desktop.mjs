@@ -101,20 +101,27 @@ fs.copyFileSync(path.join(BUILDER_DIR, "main.cjs"), path.join(appDir, "main.cjs"
 fs.copyFileSync(path.join(BUILDER_DIR, "preload.cjs"), path.join(appDir, "preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "lyrics-preload.cjs"), path.join(appDir, "lyrics-preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "desktop-lyrics.html"), path.join(appDir, "desktop-lyrics.html"));
+fs.copyFileSync(path.join(BUILDER_DIR, "lyrics-color-preload.cjs"), path.join(appDir, "lyrics-color-preload.cjs"));
+fs.copyFileSync(path.join(BUILDER_DIR, "desktop-lyrics-color.html"), path.join(appDir, "desktop-lyrics-color.html"));
 fs.copyFileSync(path.join(BUILDER_DIR, "tray-preload.cjs"), path.join(appDir, "tray-preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "tray-menu.html"), path.join(appDir, "tray-menu.html"));
+fs.copyFileSync(path.join(BUILDER_DIR, "resize-preview-preload.cjs"), path.join(appDir, "resize-preview-preload.cjs"));
+fs.copyFileSync(path.join(BUILDER_DIR, "resize-preview.html"), path.join(appDir, "resize-preview.html"));
 fs.writeFileSync(path.join(appDir, "icon.ico"), icoBuf);
 fs.writeFileSync(path.join(appDir, "icon.png"), png256Buf);
 fs.writeFileSync(path.join(appDir, "tray-dark.png"), trayDarkPng);
 fs.writeFileSync(path.join(appDir, "tray-light.png"), trayLightPng);
 
-// 注入全新 7 档尺寸 icon.ico 至 Aureel.exe 的 Win32 PE 图标资源（彻底替换 EXE 与任务栏老图标）
+// 注入全新 7 档尺寸 icon.ico + 完整 Win32 PE 版本元数据（FileDescription=Aureel，让任务管理器直接显示 Aureel）
 const tmpIcon = path.join(appDir, "icon.ico");
 const patcherCs = path.join(BUILDER_DIR, "patch-exe-icon.cs");
 const patcherExe = path.join(RELEASE_DIR, "_patch_icon.tmp.exe");
 if (fs.existsSync(patcherExe)) fs.rmSync(patcherExe, { force: true });
 execSync(`"${CSC_EXE}" /nologo /target:exe /optimize+ /utf8output "/out:${patcherExe}" "${patcherCs}"`, { stdio: "inherit" });
-execSync(`"${patcherExe}" "${path.join(APP_OUT, "Aureel.exe")}" "${tmpIcon}"`, { stdio: "inherit" });
+execSync(
+  `"${patcherExe}" "${path.join(APP_OUT, "Aureel.exe")}" "${tmpIcon}" "${APP_VERSION}" "Aureel" "Aureel" "Aureel" "Aureel.exe"`,
+  { stdio: "inherit" },
+);
 fs.rmSync(patcherExe, { force: true });
 
 // 编译内置图形化卸载器 Uninstall Aureel.exe（位于安装目录，不在开始菜单创建第二图标，完整注册 Windows 卸载）
@@ -122,6 +129,14 @@ const uninstallerCs = path.join(BUILDER_DIR, "uninstaller.cs");
 const uninstallerExe = path.join(APP_OUT, "Uninstall Aureel.exe");
 execSync(
   `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/out:${uninstallerExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll "${uninstallerCs}"`,
+  { stdio: "inherit" },
+);
+
+// 编译超轻量 4 KB 托盘休眠工作集整理器 trim-ws.exe（仅在隐藏到托盘深度休眠释放 3D/缓存后对自身进程树调用 Win32 SetProcessWorkingSetSize）
+const trimWsCs = path.join(BUILDER_DIR, "trim-ws.cs");
+const trimWsExe = path.join(appDir, "trim-ws.exe");
+execSync(
+  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/out:${trimWsExe}" "${trimWsCs}"`,
   { stdio: "inherit" },
 );
 

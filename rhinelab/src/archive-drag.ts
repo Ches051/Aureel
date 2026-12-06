@@ -72,6 +72,14 @@ export class ArchiveDrag {
       .slice(-32);
   }
 
+  reset() {
+    this.active = false;
+    this.moved = false;
+    this.samples = [];
+    this.lastMotion = -Infinity;
+    this.motionDirection = { x: 0, y: 0 };
+  }
+
   /** Actual release velocity in both tracks, in cells/second. */
   releaseVelocity(time: number, reduced: boolean): DragPosition {
     const first = this.samples[0],

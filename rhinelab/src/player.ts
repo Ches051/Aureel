@@ -599,29 +599,38 @@ export type AccountTier = "none" | "vip" | "svip" | "unknown";
 
 let cachedAccountTier: { tier: AccountTier; note: string; at: number } | null = null;
 
+function normalizeExpireMs(raw: unknown): number {
+  const n = Number(raw ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // 兼容 10 位秒时间戳与 13 位毫秒时间戳
+  return n < 1e11 ? n * 1000 : n;
+}
+
 function packageActive(pkg: unknown): boolean {
   if (!pkg || typeof pkg !== "object") return false;
   const record = pkg as Record<string, unknown>;
-  const expire = Number(record.expireTime ?? record.expire_time ?? record.endTime ?? 0);
-  if (Number.isFinite(expire) && expire > 0) {
-    if (expire < Date.now()) return false;
-    const rawLevel = record.vipLevel ?? record.level ?? record.vipType ?? record.status;
-    if (rawLevel === undefined || rawLevel === null) return true;
-    const level = Number(rawLevel);
-    return Number.isFinite(level) && level > 0;
-  }
-  const level = Number(record.vipLevel ?? record.level ?? record.vipType ?? record.status ?? 0);
+  // 网易云明确返回 rights === false 时，无论历史等级字段如何均无有效权益
+  if (record.rights === false) return false;
+  const expireMs = normalizeExpireMs(
+    record.expireTime ?? record.expire_time ?? record.endTime ?? record.end_time,
+  );
+  // Fail-Closed：必须具备明确的未来到期时间，绝不把 expireTime=0 或已过期的历史套餐判为有效会员
+  if (expireMs <= Date.now()) return false;
+  if (record.rights === true) return true;
+  const rawLevel = record.vipLevel ?? record.level ?? record.vipCode ?? record.vipType ?? record.status;
+  if (rawLevel === undefined || rawLevel === null) return true;
+  const level = Number(rawLevel);
   return Number.isFinite(level) && level > 0;
 }
 
-function positive(value: unknown): number {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+export function demoteNeteaseAccountTierCache(): void {
+  cachedAccountTier = { tier: "none", note: "无会员", at: Date.now() };
 }
 
 /**
  * 判断账号是 无会员 / VIP / SVIP。
- * 依据：/login/status 的 profile + /vip/info 的套餐字段；判断不出来时返回 unknown（不隐藏任何档位）。
+ * 严格依据 /vip/info 真实套餐的未过期权益判定（彻底排除历史残留的 vipType / redVipLevel 字段）；
+ * 接口不可达时返回 unknown，避免误报。
  */
 export async function detectAccountTier(force = false): Promise<{ tier: AccountTier; note: string }> {
   if (!force && cachedAccountTier && Date.now() - cachedAccountTier.at < 5 * 60 * 1000) {
@@ -639,18 +648,13 @@ export async function detectAccountTier(force = false): Promise<{ tier: AccountT
     } else {
       const vipInfo = await fetchVipInfo(uid);
       const data = ((vipInfo as { data?: Record<string, unknown> } | null)?.data ?? vipInfo ?? {}) as Record<string, unknown>;
+      const hasVipPayload = Boolean(vipInfo) && Object.keys(data).length > 0;
       const isSvip =
-        positive(data.svipType) > 0 ||
-        positive(profile.svipType) > 0 ||
-        positive(data.superVipLevel) > 0 ||
-        positive(profile.superVipLevel) > 0 ||
         packageActive(data.redplus) ||
-        packageActive(data.redPlus);
+        packageActive(data.redPlus) ||
+        packageActive(data.svip);
       const isVip =
         isSvip ||
-        positive(profile.vipType) > 0 ||
-        positive(data.vipType) > 0 ||
-        positive(data.redVipLevel) > 0 ||
         packageActive(data.associator) ||
         packageActive(data.musicPackage);
       if (isSvip) {
@@ -659,7 +663,7 @@ export async function detectAccountTier(force = false): Promise<{ tier: AccountT
       } else if (isVip) {
         tier = "vip";
         note = "VIP";
-      } else if (Object.keys(data).length) {
+      } else if (hasVipPayload) {
         tier = "none";
         note = "无会员";
       } else {
@@ -1692,6 +1696,17 @@ function parseTtmlRaw(xml: string): Lrc[] {
 }
 
 /** 跨平台逐字二级兜底：优先查官方 api.amll.dev（支持网易云 ID + QQ mid/songid），失败再回退 jsDelivr CDN */
+const AMLL_TTML_CACHE_MAX = 36;
+function setAmllTtmlCache(key: string, val: Lrc[]): void {
+  if (amllTtmlCache.has(key)) amllTtmlCache.delete(key);
+  amllTtmlCache.set(key, val);
+  while (amllTtmlCache.size > AMLL_TTML_CACHE_MAX) {
+    const oldest = amllTtmlCache.keys().next().value;
+    if (oldest === undefined) break;
+    amllTtmlCache.delete(oldest);
+  }
+}
+
 async function fetchAmllTtml(
   id: number | string,
   platform: "ncm" | "qq" = "ncm",
@@ -1700,7 +1715,11 @@ async function fetchAmllTtml(
   if (!idStr || (platform === "ncm" && Number(idStr) <= 0)) return [];
   const cacheKey = `${platform}:${idStr}`;
   const cached = amllTtmlCache.get(cacheKey);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    amllTtmlCache.delete(cacheKey);
+    amllTtmlCache.set(cacheKey, cached);
+    return cached;
+  }
 
   const queryParam = platform === "qq" ? "qqMusicId" : "ncmMusicId";
   const apiUrlStr = `https://api.amll.dev/v1/lyrics/get?${queryParam}=${encodeURIComponent(idStr)}`;
@@ -1717,7 +1736,7 @@ async function fetchAmllTtml(
         const ttml = json?.status === 200 ? json.data?.lyrics : null;
         if (ttml && /<tt(?:\s|>)/i.test(ttml)) {
           const parsed = parseTtmlRaw(ttml);
-          amllTtmlCache.set(cacheKey, parsed);
+          setAmllTtmlCache(cacheKey, parsed);
           return parsed;
         }
         if (json?.status === 404) confirmedNotFound = true;
@@ -1729,7 +1748,7 @@ async function fetchAmllTtml(
     }
   }
   if (confirmedNotFound) {
-    amllTtmlCache.set(cacheKey, []);
+    setAmllTtmlCache(cacheKey, []);
     return [];
   }
 
@@ -1744,13 +1763,13 @@ async function fetchAmllTtml(
     try {
       const res = await fetch(url, { credentials: "omit", signal: ctrl.signal });
       if (res.status === 404) {
-        amllTtmlCache.set(cacheKey, []);
+        setAmllTtmlCache(cacheKey, []);
         return [];
       }
       if (!res.ok) continue;
       const xml = await res.text();
       const parsed = parseTtmlRaw(xml);
-      amllTtmlCache.set(cacheKey, parsed);
+      setAmllTtmlCache(cacheKey, parsed);
       return parsed;
     } catch {
       /* 尝试下一条镜像线路 */
@@ -4443,9 +4462,10 @@ async function enrichForeignLyricsWithTranslation(
       withTimeout(fetchKgTrans(), 3200, [] as Lrc[][]),
     ]);
     const pool = [...nePool, ...qqPool, ...kgPool];
-    if (foreignTransCache.size > 80) {
+    while (foreignTransCache.size >= 30) {
       const firstKey = foreignTransCache.keys().next().value;
       if (firstKey) foreignTransCache.delete(firstKey);
+      else break;
     }
     foreignTransCache.set(cacheKey, pool);
     tryApplyPool(pool);
