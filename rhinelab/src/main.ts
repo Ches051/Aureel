@@ -2884,8 +2884,14 @@ let lastWaveCleared = false;
 
 /** 节拍光 + 2D 音频联动（精准写入 0 子节点局部元素，绝不向 :root 广播全树样式重算） */
 function syncBeatGlow() {
-  // 全屏模态弹窗/评论展墙/账号页覆盖底图时直接休眠 2D 节拍与底栏频谱重绘，避免和前景交互争抢主线程与 GPU
-  if (modal !== null || commentBlocks3D || accountHub?.isOpen || immersiveLyrics.isOpen) return;
+  // 仅当页面隐藏或被账号中心全屏完全盖住底栏时才彻底休眠；
+  // 评论展墙 / 沉浸词幕 / 弹窗期间底部播放栏仍清晰可见，保持底栏声波与拍点环流畅驱动，仅跳过被遮挡的后台特写与 3D 节拍推送
+  if (document.hidden || desktopInBackground || accountHub?.isOpen) return;
+  const bgCovered =
+    modal !== null ||
+    commentBlocks3D ||
+    Boolean(discoverHubRef?.isOpen) ||
+    immersiveLyrics.isOpen;
   const s = getBeatState();
   const isPlaying = Boolean(songAudio.src) && !songAudio.paused;
   const fxEnabled = prefs.audioFx && !motionIsReduced();
@@ -2894,7 +2900,7 @@ function syncBeatGlow() {
 
   const pulseChanged = Math.abs(pulse - lastBeatPulseWritten) > 0.008;
   const ringEl = document.querySelector<HTMLElement>(".pb-beat-ring");
-  const bpmDotEl = mode === "detail" ? document.querySelector<HTMLElement>(".detail-bpm-pill .bpm-dot") : null;
+  const bpmDotEl = !bgCovered && mode === "detail" ? document.querySelector<HTMLElement>(".detail-bpm-pill .bpm-dot") : null;
   if (pulseChanged || ringEl !== lastBeatRingEl || bpmDotEl !== lastBpmDotEl) {
     lastBeatPulseWritten = pulse;
     lastBeatRingEl = ringEl;
@@ -2906,7 +2912,7 @@ function syncBeatGlow() {
 
   const levelChanged = Math.abs(level - lastBeatLevelWritten) > 0.008;
   const activeLyricEl =
-    mode === "detail" && activeTab === "lyrics"
+    !bgCovered && mode === "detail" && activeTab === "lyrics"
       ? document.querySelector<HTMLElement>(".detail-lyrics .lyric-item.active")
       : null;
   if (activeLyricEl !== lastBeatLyricEl && lastBeatLyricEl?.isConnected) {
@@ -3096,8 +3102,8 @@ function syncBeatGlow() {
     }
   }
 
-  // 探针用：__beatHold 期间不让真实音频状态覆盖手动设的灯值
-  if ((window as unknown as { __beatHold?: boolean }).__beatHold) return;
+  // 探针用：__beatHold 期间或后台 3D 被全屏浮层遮挡时不推送 3D 场景节拍灯值
+  if ((window as unknown as { __beatHold?: boolean }).__beatHold || bgCovered) return;
   if (!prefs.motion.idleWave || !s.ready) {
     scene?.setBeat(0, 0, false);
     return;
@@ -16218,6 +16224,7 @@ function frame(ms: number) {
     Boolean(scene?.isQuietIdle) &&
     !isTideOverlayActive() &&
     !immersiveLyrics.isOpen &&
+    !(commentBlocks3D && !songAudio.paused) &&
     ms - lastUserActiveMs > 3000;
   const effectiveFps = quietIdlePacing ? Math.min(prefs.targetFps, 24) : prefs.targetFps;
   const targetFrameMs = 1000 / effectiveFps;
