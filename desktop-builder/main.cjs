@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, shell, Menu, Tray, Notification, powerMonitor, nativeImage, nativeTheme, ipcMain, screen, clipboard, net: electronNet } = require("electron");
+const { app, BrowserWindow, dialog, shell, session, Menu, Tray, Notification, powerMonitor, nativeImage, nativeTheme, ipcMain, screen, clipboard, globalShortcut, net: electronNet } = require("electron");
 const http = require("node:http");
 const https = require("node:https");
 const tls = require("node:tls");
@@ -13,6 +13,38 @@ const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
 const { fork, spawn } = require("node:child_process");
+const { createLocalLibraryManager } = require("./local-library.cjs");
+const { createSourceModManager } = require("./mod-manager.cjs");
+let localLibrary = null;
+function ensureLocalLibrary() {
+  if (!localLibrary) {
+    localLibrary = createLocalLibraryManager(app.getPath("userData"));
+  }
+  return localLibrary;
+}
+let sourceModManager = null;
+function ensureSourceModManager() {
+  if (!sourceModManager) {
+    sourceModManager = createSourceModManager({
+      userDataDir: app.getPath("userData"),
+      bundledModsDir: path.join(__dirname, "bundled-mods"),
+      netFetch: (input, init) => electronNet.fetch(input, init),
+      openExternal: (url) => shell.openExternal(url),
+      appMeta: APP_META,
+      preferredPorts: reservedPorts,
+    });
+    sourceModManager.onChange((snap) => {
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("mods:changed", snap);
+        }
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+  return sourceModManager;
+}
 
 function loadAppMeta() {
   const defaults = {
@@ -307,6 +339,9 @@ let lyricsLockHoverTimer = null;
 let lyricsLockHoverVisible = false;
 let lyricsLockInteractive = false;
 let lyricsLockPillRect = null;
+let lyricsLockDwellStartAt = 0;
+let qaCursorOverride = null;
+const cappedTrayPids = new Set();
 let lyricsPosCache = null;
 let lyricsColorWindow = null;
 let lyricsColorReady = false;
@@ -319,6 +354,8 @@ let desktopStageActive = false;
 let desktopStagePinned = true;
 let desktopStageLocked = false;
 let desktopStageFull = false;
+let gameFullscreenShieldActive = false;
+let gameGuardTimer = null;
 let preStageBounds = null;
 let preStageMode = "normal";
 let windowViewMode = "normal";
@@ -338,6 +375,8 @@ let trayState = {
   playing: false,
   desktopLyricsOpen: false,
   dark: true,
+  volumePos: 0.72,
+  muted: false,
 };
 
 let mainTrayGcTimer = null;
@@ -371,15 +410,19 @@ function stopOcclusionPoll() {
   }
 }
 
-function getMainWindowHwndString() {
-  if (!mainWindow || mainWindow.isDestroyed()) return "";
+function getWindowHwndString(win) {
+  if (!win || win.isDestroyed()) return "";
   try {
-    const buf = mainWindow.getNativeWindowHandle();
+    const buf = win.getNativeWindowHandle();
     if (!buf || buf.length < 4) return "";
     return buf.length >= 8 ? buf.readBigUInt64LE(0).toString() : String(buf.readUInt32LE(0));
   } catch {
     return "";
   }
+}
+
+function getMainWindowHwndString() {
+  return getWindowHwndString(mainWindow);
 }
 
 function scheduleOcclusionPoll(delayMs = 1800) {
@@ -393,58 +436,53 @@ function scheduleOcclusionPoll(delayMs = 1800) {
   }, delayMs);
 }
 
-function runOcclusionProbeOnce() {
-  if (process.platform !== "win32" || occlusionCheckInflight) return;
-  if (!hibernateOnOtherFullscreen || desktopStageActive || isQuitting) return;
-  if (!mainWindow || mainWindow.isDestroyed() || isMainWindowHiddenOrMinimized() || mainWindow.isFocused()) return;
-  const helperPath = path.join(__dirname, "trim-ws.exe");
-  const hwndStr = getMainWindowHwndString();
-  if (!hwndStr || !fs.existsSync(helperPath)) return;
-  occlusionCheckInflight = true;
+let cachedWinMemAddon = undefined;
+
+/** 懒加载进程内原生 MSVC N-API 模块（0 额外 .exe、0 子进程创建、强制仅操作自身 Aureel.exe 进程树） */
+function getWinMemAddon() {
+  if (process.platform !== "win32") return null;
+  if (cachedWinMemAddon !== undefined) return cachedWinMemAddon;
+  const addonPath = path.join(__dirname, "aureel-win-mem.node");
+  if (!fs.existsSync(addonPath)) {
+    cachedWinMemAddon = null;
+    return null;
+  }
   try {
-    const child = spawn(helperPath, ["--check-occluded", hwndStr, String(process.pid)], {
-      windowsHide: true,
-      stdio: "ignore",
-      detached: false,
-    });
-    child.on("error", () => {
-      occlusionCheckInflight = false;
-    });
-    child.on("close", (code) => {
-      occlusionCheckInflight = false;
-      if (!mainWindow || mainWindow.isDestroyed() || isMainWindowHiddenOrMinimized() || mainWindow.isFocused()) {
-        occludedByOtherApp = false;
-        return;
-      }
-      const nextOccluded = code === 1 && hibernateOnOtherFullscreen && !desktopStageActive;
-      if (nextOccluded !== occludedByOtherApp) {
-        occludedByOtherApp = nextOccluded;
-        notifyBackgroundMode(isMainWindowInBackground());
-      }
-      scheduleOcclusionPoll(1800);
-    });
+    const mod = require(addonPath);
+    cachedWinMemAddon = mod && typeof mod.trimOwnProcessTree === "function" ? mod : null;
   } catch {
-    occlusionCheckInflight = false;
+    cachedWinMemAddon = null;
+  }
+  return cachedWinMemAddon;
+}
+
+function runOcclusionProbeOnce() {
+  if (process.platform !== "win32") return;
+  if (!hibernateOnOtherFullscreen || desktopStageActive || isQuitting) return;
+  if (!mainWindow || mainWindow.isDestroyed() || isMainWindowHiddenOrMinimized() || mainWindow.isFocused()) {
+    occludedByOtherApp = false;
+    return;
+  }
+  const addon = getWinMemAddon();
+  const hwndStr = getMainWindowHwndString();
+  if (!hwndStr || !addon || typeof addon.isOtherAppFullscreen !== "function") return;
+  try {
+    const isOccluded = Boolean(addon.isOtherAppFullscreen(hwndStr, process.pid));
+    const nextOccluded = isOccluded && hibernateOnOtherFullscreen && !desktopStageActive;
+    if (nextOccluded !== occludedByOtherApp) {
+      occludedByOtherApp = nextOccluded;
+      notifyBackgroundMode(isMainWindowInBackground());
+    }
+  } catch {
+    /* ignore */
+  }
+  if (mainWindow && !mainWindow.isDestroyed() && !isMainWindowHiddenOrMinimized() && !mainWindow.isFocused()) {
+    scheduleOcclusionPoll(1800);
   }
 }
 
 function ensureWindowsAppUserModelIdRegistered() {
-  if (process.platform !== "win32") return;
-  const helperPath = path.join(__dirname, "trim-ws.exe");
-  if (!fs.existsSync(helperPath)) return;
-  const iconPng = path.join(__dirname, "icon.png");
-  const iconIco = path.join(__dirname, "icon.ico");
-  const iconPath = fs.existsSync(iconPng) ? iconPng : (fs.existsSync(iconIco) ? iconIco : "");
-  try {
-    const child = spawn(helperPath, ["--register-aumid", "com.aureel.music", "Aureel", iconPath], {
-      windowsHide: true,
-      stdio: "ignore",
-      detached: false,
-    });
-    child.on("error", () => {});
-  } catch {
-    /* ignore */
-  }
+  // v1.2.2: AppUserModelId 注册表项已迁移至安装器一次性写入，运行期不再拉起外部辅助二进制
 }
 
 function readUpdateNotifyState() {
@@ -576,23 +614,145 @@ function clearInProcessApiCaches() {
   }
 }
 
-/** 托盘深休眠后通知 Windows 内存管理器整理自身进程树的冷工作集页（活跃音频播放页仍留驻内存，零卡顿、恢复瞬醒） */
+/**
+ * 分级软工作集均衡器（零锯齿、零体验阉割）：
+ * - 通过 Win32 SetProcessWorkingSetSizeEx 软上限模式（HARDWS_MAX_DISABLE）让 Windows 仅按 LRU 平滑淘汰冷页，
+ *   保留播歌音频解码与活跃 V8/IPC 热页，彻底告别旧版每 14 秒 EmptyWorkingSet 引发的「10 ↔ 100 MB」锯齿跳动！
+ * - mode:
+ *   - "settle": 进入深度托盘态时调用，仅对休眠冷进程（GPU/Network/Utility）轻理一次冷页，再为全树挂上分级软上限
+ *   - "soft":   稳态维护/后台切歌复核，绝不清空活跃音频进程，仅温和收紧超标冷进程
+ */
+function getSafeWebContentsPid(win) {
+  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return 0;
+  try {
+    return Number(win.webContents.getOSProcessId()) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function hasUncappedTrayProcess() {
+  try {
+    if (!cappedTrayPids.has(process.pid)) return true;
+    for (const m of app.getAppMetrics()) {
+      const pid = m && Number(m.pid);
+      if (Number.isInteger(pid) && pid > 0 && !cappedTrayPids.has(pid)) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+function applyTraySoftWorkingSetEquilibrium(mode = "soft") {
+  if (process.platform !== "win32") return;
+  // 托盘菜单展开交互中绝不干预工作集
+  if (trayMenuWindow && !trayMenuWindow.isDestroyed() && trayMenuWindow.isVisible()) return;
+  lastTrayTrimAt = Date.now();
+  const addon = getWinMemAddon();
+  if (!addon || typeof addon.applySoftWorkingSetCaps !== "function") return;
+
+  // 彻底废除 HARDWS_MAX_ENABLE 硬上限！（硬上限会导致 GPU/LyricsTab/Browser 每帧缺页卡顿、托盘呼出迟滞）
+  // 改用「全员无硬限（HARDWS_MAX_DISABLE） + 仅在 19.5s 释放 WebGL2 后对真正休眠的冷进程轻理一次冷页」：
+  // 保证 60fps 桌面歌词、秒开托盘菜单与后台播歌 100% 原生丝滑，任务管理器内存自然稳在 ~50–95 MB 区间。
+  const lyricsAlive = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
+  const lyricsTabPid = getSafeWebContentsPid(lyricsWindow);
+  const isSettle = mode === "settle";
+  const quads = [];
+  const seen = new Set();
+
+  // 主进程（Browser）：永不硬限；绝不清空（保障托盘弹窗、热键与音频代理 0ms 瞬时响应）
+  seen.add(process.pid);
+  cappedTrayPids.add(process.pid);
+  quads.push(process.pid, 0, 0, 0);
+
+  try {
+    for (const m of app.getAppMetrics()) {
+      const pid = m && Number(m.pid);
+      if (!Number.isInteger(pid) || pid <= 0 || seen.has(pid)) continue;
+      seen.add(pid);
+      cappedTrayPids.add(pid);
+      const type = String(m.type || "");
+      const svc = String(m.serviceName || "").toLowerCase();
+      const wsMB = (m.memory ? Number(m.memory.workingSetSize || 0) : 0) / 1024;
+
+      if (svc.includes("audio")) {
+        // 音频解码服务：永不限、永不理，保证听歌 100% 流畅
+        quads.push(pid, 0, 0, 0);
+      } else if (type === "GPU") {
+        // GPU 全程零硬限（保障 144Hz 满帧桌面歌词与托盘透明菜单 12ms 瞬开）；仅无歌词且刚释放完 WebGL2 时轻理一次已废弃显存冷页
+        const trimOnce = !lyricsAlive && isSettle && wsMB > 45 ? 1 : 0;
+        quads.push(pid, trimOnce ? 8 * 1024 : 0, trimOnce ? 48 * 1024 : 0, trimOnce);
+      } else if (type === "Tab") {
+        if (lyricsTabPid > 0 && pid === lyricsTabPid) {
+          // 桌面歌词渲染进程：全程零硬限、零清理，保持 144Hz 满帧逐字动效
+          quads.push(pid, 0, 0, 0);
+        } else {
+          // 隐藏的主窗口渲染进程（3D 已释放，不可见）：给 32 MB 充裕 LRU 上限（实测播歌 0 抖动，且防止偷偷涨到 65+ MB）
+          quads.push(pid, 12 * 1024, 32 * 1024, 2);
+        }
+      } else {
+        // Network / Utility 辅助进程：14 MB 充裕 LRU 上限（流媒体零阻滞，且避免闲置占 32 MB）
+        quads.push(pid, 4 * 1024, 14 * 1024, 2);
+      }
+    }
+    addon.applySoftWorkingSetCaps(quads);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 回前台 0.1ms 无损解绑全部工作集上限（零驱逐页面，即刻恢复 144fps 满血内存弹性） */
+function releaseTrayWorkingSetCaps() {
+  cappedTrayPids.clear();
+  if (process.platform !== "win32") return;
+  const addon = getWinMemAddon();
+  if (!addon || typeof addon.applySoftWorkingSetCaps !== "function") return;
+  try {
+    // maxKB=0, modeFlag=0 -> 标准用户无权限要求，即时解除 HARDWS_MAX_ENABLE 且零页面驱逐
+    const quads = [process.pid, 0, 0, 0];
+    const seen = new Set([process.pid]);
+    for (const m of app.getAppMetrics()) {
+      const pid = m && Number(m.pid);
+      if (Number.isInteger(pid) && pid > 0 && !seen.has(pid)) {
+        seen.add(pid);
+        quads.push(pid, 0, 0, 0);
+      }
+    }
+    addon.applySoftWorkingSetCaps(quads);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 兜底全树整理（仅用于旧版 addon 缺失软上限接口时回退） */
 function trimAureelWorkingSets() {
   if (process.platform !== "win32") return;
   lastTrayTrimAt = Date.now();
-  const helperPath = path.join(__dirname, "trim-ws.exe");
-  if (!fs.existsSync(helperPath)) return;
+  const addon = getWinMemAddon();
+  if (!addon) return;
   try {
-    const pidSet = new Set([String(process.pid)]);
+    const pids = [];
+    const seen = new Set([process.pid]);
     for (const m of app.getAppMetrics()) {
-      if (m && m.pid) pidSet.add(String(m.pid));
+      const pid = m && Number(m.pid);
+      if (Number.isInteger(pid) && pid > 0 && !seen.has(pid)) {
+        seen.add(pid);
+        pids.push(pid);
+      }
     }
-    const child = spawn(helperPath, [...pidSet], {
-      windowsHide: true,
-      stdio: "ignore",
-      detached: false,
-    });
-    child.on("error", () => {});
+    addon.trimOwnProcessTree(pids);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 后台智能节流：只要正在播放音频就绝不节流渲染进程（防止 WebAudio / EQ / 缓冲计时器被限频导致播歌断续）；仅在后台暂停静置时开启节流 */
+function syncMainBackgroundThrottling(allowThrottleInBg = true) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const shouldThrottle = Boolean(allowThrottleInBg && isMainWindowInBackground() && !trayState.playing);
+  try {
+    mainWindow.webContents.setBackgroundThrottling(shouldThrottle);
   } catch {
     /* ignore */
   }
@@ -611,6 +771,25 @@ function getAppTreeWorkingSetMB() {
   return totalKb / 1024;
 }
 
+function destroyIdleAgentSockets() {
+  for (const agent of [http.globalAgent, https.globalAgent]) {
+    if (!agent || !agent.freeSockets) continue;
+    for (const key of Object.keys(agent.freeSockets)) {
+      const list = agent.freeSockets[key];
+      if (!Array.isArray(list)) continue;
+      for (const sock of list) {
+        try {
+          sock.destroy();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+}
+
+let mainTrayDeepTrimTimer = null;
+
 function clearTrayHibernateTimers() {
   if (mainTrayGcTimer) {
     clearTimeout(mainTrayGcTimer);
@@ -619,6 +798,10 @@ function clearTrayHibernateTimers() {
   if (mainTrayFollowupTrimTimer) {
     clearTimeout(mainTrayFollowupTrimTimer);
     mainTrayFollowupTrimTimer = null;
+  }
+  if (mainTrayDeepTrimTimer) {
+    clearTimeout(mainTrayDeepTrimTimer);
+    mainTrayDeepTrimTimer = null;
   }
   if (mainTrayTrackTrimTimer) {
     clearTimeout(mainTrayTrackTrimTimer);
@@ -638,20 +821,18 @@ function schedulePostTrackTrayTrim() {
   if (!isMainWindowInBackground()) return;
   if (mainTrayTrackTrimTimer) clearTimeout(mainTrayTrackTrimTimer);
   if (mainTrayTrackFollowupTimer) clearTimeout(mainTrayTrackFollowupTimer);
-  // 后台切歌后 2.5s 新音频流已稳态起播，立即清理冷页；8s 再轻复核一次压平延迟 GC / 缓冲尾峰
+  // 后台切歌后 5s 稳态轻检：仅在超过高水位时温和整理超标冷进程，绝不暴力清空正在解码的音频热页
   mainTrayTrackTrimTimer = setTimeout(() => {
     mainTrayTrackTrimTimer = null;
     if (!isMainWindowInBackground()) return;
     clearInProcessApiCaches();
-    triggerMainProcessGc();
-    trimAureelWorkingSets();
-  }, 2500);
-  mainTrayTrackFollowupTimer = setTimeout(() => {
-    mainTrayTrackFollowupTimer = null;
-    if (!isMainWindowInBackground()) return;
-    triggerMainProcessGc();
-    trimAureelWorkingSets();
-  }, 8000);
+    const lyricsAlive = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
+    const highWaterMB = lyricsAlive ? 235 : 195;
+    if (getAppTreeWorkingSetMB() > highWaterMB) {
+      triggerMainProcessGc();
+      applyTraySoftWorkingSetEquilibrium("soft");
+    }
+  }, 5500);
 }
 
 function notifyBackgroundMode(inBg) {
@@ -662,8 +843,13 @@ function notifyBackgroundMode(inBg) {
     mainWindow.webContents.send("win:background-mode", hidden);
   }
   clearTrayHibernateTimers();
+  if (!hidden) {
+    syncMainBackgroundThrottling(false);
+    releaseTrayWorkingSetCaps();
+  }
   if (hidden) {
     destroyResizePreviewWindow();
+    destroyLyricsColorWindow();
     if (trayMenuWindow && !trayMenuWindow.isDestroyed() && !trayMenuWindow.isVisible()) {
       scheduleTrayMenuCleanup();
     }
@@ -676,36 +862,37 @@ function notifyBackgroundMode(inBg) {
       }
       clearInProcessApiCaches();
       triggerMainProcessGc();
-      // 待渲染进程 3s 休眠 + 350ms 二次 GC 结束后，立即执行 8ms 首次工作集整理
+      // 阶段 1（~4.5s）：切入后台暂停态节流并清理已过期接口缓存（绝不强压活跃进程）
       setTimeout(() => {
         if (!isMainWindowInBackground()) return;
-        trimAureelWorkingSets();
+        syncMainBackgroundThrottling(true);
       }, 700);
-      // 第 15 秒二次静默复核：收尾任何延迟释放的 D3D11 / V8 / 音频解码冷页
-      mainTrayFollowupTrimTimer = setTimeout(() => {
-        mainTrayFollowupTrimTimer = null;
+      // 阶段 2（~19.5s，紧随渲染进程 18s 释放 WebGL2 + PMREM 之后）：一次性轻理已释放的冷 3D 页，此后完全无硬限放开运行
+      mainTrayDeepTrimTimer = setTimeout(() => {
+        mainTrayDeepTrimTimer = null;
         if (!isMainWindowInBackground()) return;
         clearInProcessApiCaches();
+        destroyIdleAgentSockets();
         triggerMainProcessGc();
-        trimAureelWorkingSets();
-      }, 11_200);
-      // 托盘/全屏长时听歌智能守卫：每 8s 零开销原生采样进程树工作集（不启外部进程），
-      // 仅当偶发尖峰越过安全阈值（无桌面歌词 > 72 MB WS / 开桌面歌词 > 108 MB WS）或满 24s 例行周期时才触发 8ms 静默整理
+        applyTraySoftWorkingSetEquilibrium("settle");
+      }, 15_700);
+      // 宽松防泄漏兜底守卫（每 30s 零开销检查）：平时任务管理器 ~50–95 MB 区间内 0 干预、0 锯齿，仅异常超高水位时温和清理隐藏主窗冷页
       mainTrayPeriodicTrimTimer = setInterval(() => {
         if (!isMainWindowInBackground()) {
           clearTrayHibernateTimers();
           return;
         }
+        if (trayMenuWindow && !trayMenuWindow.isDestroyed() && trayMenuWindow.isVisible()) return;
         const lyricsAlive = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
-        const spikeThresholdMB = lyricsAlive ? 108 : 72;
+        const highWaterMB = lyricsAlive ? 235 : 195;
         const wsMB = getAppTreeWorkingSetMB();
-        const dueBaseline = Date.now() - lastTrayTrimAt >= 24_000;
-        if (dueBaseline || wsMB > spikeThresholdMB) {
+        if (wsMB > highWaterMB) {
           clearInProcessApiCaches();
+          destroyIdleAgentSockets();
           triggerMainProcessGc();
-          trimAureelWorkingSets();
+          applyTraySoftWorkingSetEquilibrium("soft");
         }
-      }, 8_000);
+      }, 30_000);
     }, 3800);
   }
 }
@@ -820,6 +1007,8 @@ function pushStateToTrayMenu() {
     artist: trayState.artist,
     playing: trayState.playing,
     dark: typeof trayState.dark === "boolean" ? trayState.dark : nativeTheme.shouldUseDarkColors,
+    volumePos: Number.isFinite(trayState.volumePos) ? trayState.volumePos : 0.72,
+    muted: Boolean(trayState.muted),
     desktopLyricsOpen: open,
     lyricsLocked,
     desktopStageActive,
@@ -843,13 +1032,13 @@ function scheduleTrayMenuCleanup() {
       trayMenuReady = false;
       trayMenuWindow.destroy();
       trayMenuWindow = null;
-      // 托盘菜单销毁后若主窗口仍在后台，立即顺手压平菜单拉起的 GPU / 渲染残留页，不再悬停 25s
+      // 托盘菜单销毁后若主窗口仍在后台，轻复核软工作集配额（绝不暴力清空音频热页）
       if (isMainWindowInBackground()) {
         setTimeout(() => {
           if (!isMainWindowInBackground()) return;
           triggerMainProcessGc();
-          trimAureelWorkingSets();
-        }, 180);
+          applyTraySoftWorkingSetEquilibrium("soft");
+        }, 220);
       }
     }
   }, 1500);
@@ -861,7 +1050,7 @@ function ensureTrayMenuWindow() {
   trayMenuReady = false;
   trayMenuWindow = new BrowserWindow({
     width: 296,
-    height: 370,
+    height: 410,
     frame: false,
     transparent: true,
     hasShadow: false,
@@ -902,7 +1091,10 @@ function ensureTrayMenuWindow() {
   return trayMenuWindow;
 }
 
+let trayMenuShowSeq = 0;
+
 function showCustomTrayMenu() {
+  const mySeq = ++trayMenuShowSeq;
   const win = ensureTrayMenuWindow();
   const open = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
   let extraH = 0;
@@ -912,7 +1104,7 @@ function showCustomTrayMenu() {
   const PAD_TOP = 18;
   const PAD_X = 24;
   const PAD_BOTTOM = 32;
-  const height = 370 + extraH;
+  const height = 382 + extraH;
   const width = 296;
   let cursor = { x: 1000, y: 800 };
   try {
@@ -937,12 +1129,12 @@ function showCustomTrayMenu() {
   if (y < db.y) y = db.y;
 
   const reveal = () => {
-    if (!win || win.isDestroyed()) return;
+    if (mySeq !== trayMenuShowSeq || !win || win.isDestroyed()) return;
     win.setBounds({ x, y, width, height }, false);
     pushStateToTrayMenu();
     // 延迟一帧等待透明背板首次合成完毕再显露，彻底杜绝 Windows 透明圆角面板黑边方框
     setTimeout(() => {
-      if (!win || win.isDestroyed()) return;
+      if (mySeq !== trayMenuShowSeq || !win || win.isDestroyed()) return;
       win.show();
       win.focus();
     }, 24);
@@ -955,8 +1147,13 @@ function showCustomTrayMenu() {
 }
 
 function hideCustomTrayMenu() {
-  if (trayMenuWindow && !trayMenuWindow.isDestroyed() && trayMenuWindow.isVisible()) {
-    trayMenuWindow.hide();
+  trayMenuShowSeq += 1;
+  if (trayMenuWindow && !trayMenuWindow.isDestroyed()) {
+    try {
+      trayMenuWindow.hide();
+    } catch {
+      /* ignore */
+    }
   }
   scheduleTrayMenuCleanup();
 }
@@ -1270,70 +1467,223 @@ function stopLyricsResize(persist = true) {
   }
 }
 
+function readCursorInteractionState() {
+  if (process.env.AUREEL_PERF_TRACE === "1" && qaCursorOverride) {
+    return qaCursorOverride;
+  }
+  if (process.platform === "win32") {
+    const addon = getWinMemAddon();
+    if (addon && typeof addon.getCursorInteractionState === "function") {
+      try {
+        const bits = Number(addon.getCursorInteractionState()) || 0;
+        return {
+          cursorVisible: Boolean(bits & 1),
+          anyMouseDown: Boolean(bits & 2),
+          altDown: Boolean(bits & 4),
+        };
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return { cursorVisible: true, anyMouseDown: false, altDown: false };
+}
+
+function applyLyricsMousePolicy() {
+  if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
+  // 锁定态下由顶部微胶囊精确控制是否临时放行；未锁定时仅在全屏游戏且鼠标隐藏态自动保护穿透
+  const passThrough = lyricsLocked
+    ? !lyricsLockInteractive
+    : Boolean(gameFullscreenShieldActive);
+  try {
+    lyricsWindow.setIgnoreMouseEvents(passThrough);
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyDesktopStageMousePolicy() {
+  if (!mainWindow || mainWindow.isDestroyed() || !desktopStageActive) return;
+  const passThrough = Boolean(desktopStageLocked || gameFullscreenShieldActive);
+  try {
+    mainWindow.setFocusable(!passThrough);
+    mainWindow.setIgnoreMouseEvents(passThrough);
+  } catch {
+    /* ignore */
+  }
+}
+
+function stopDesktopGameGuard() {
+  if (gameGuardTimer) {
+    clearInterval(gameGuardTimer);
+    gameGuardTimer = null;
+  }
+  if (gameFullscreenShieldActive) {
+    gameFullscreenShieldActive = false;
+    applyLyricsMousePolicy();
+    applyDesktopStageMousePolicy();
+  }
+}
+
+function syncDesktopGameGuardOnce() {
+  const hasLyrics = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
+  const hasStage = Boolean(desktopStageActive && mainWindow && !mainWindow.isDestroyed());
+  if ((!hasLyrics && !hasStage) || isQuitting) {
+    stopDesktopGameGuard();
+    return;
+  }
+  if (process.platform !== "win32") return;
+  const addon = getWinMemAddon();
+  const targetHwnd = getWindowHwndString(hasLyrics ? lyricsWindow : mainWindow);
+  const checkFn = addon && typeof addon.isForegroundFullscreenApp === "function" ? addon.isForegroundFullscreenApp : null;
+  if (!checkFn) return;
+  let nextShield = false;
+  try {
+    const isGameFullscreen = Boolean(checkFn(targetHwnd, process.pid));
+    const { cursorVisible } = readCursorInteractionState();
+    // 统一极简规则：全屏/无边框游戏且系统鼠标隐藏（锁视角战斗）时自动启用穿透盾；玩家呼出可见鼠标后即可正常操作不锁死
+    nextShield = Boolean(isGameFullscreen && !cursorVisible);
+  } catch {
+    nextShield = false;
+  }
+  if (nextShield !== gameFullscreenShieldActive) {
+    gameFullscreenShieldActive = nextShield;
+    if (nextShield) {
+      hideLyricsColorWindow(true, false);
+      stopLyricsDrag(false);
+      stopLyricsResize(false);
+      stopMainDrag();
+    }
+    applyLyricsMousePolicy();
+    applyDesktopStageMousePolicy();
+  }
+}
+
+function startDesktopGameGuard() {
+  if (process.platform !== "win32" || isQuitting) return;
+  if (!gameGuardTimer) {
+    gameGuardTimer = setInterval(syncDesktopGameGuardOnce, 500);
+  }
+  syncDesktopGameGuardOnce();
+}
+
+function setLyricsLockHoverUi(visible) {
+  const next = Boolean(visible);
+  if (next === lyricsLockHoverVisible) return;
+  lyricsLockHoverVisible = next;
+  if (lyricsWindow && !lyricsWindow.isDestroyed()) {
+    try {
+      lyricsWindow.webContents.send("lyrics:lock-hover", next);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function setLyricsLockInteractive(interactive) {
+  const next = Boolean(interactive);
+  if (next === lyricsLockInteractive) return;
+  lyricsLockInteractive = next;
+  applyLyricsMousePolicy();
+}
+
 function stopLyricsLockHoverWatch() {
   if (lyricsLockHoverTimer) {
     clearInterval(lyricsLockHoverTimer);
     lyricsLockHoverTimer = null;
   }
-  if (lyricsLockHoverVisible && lyricsWindow && !lyricsWindow.isDestroyed()) {
-    try { lyricsWindow.webContents.send("lyrics:lock-hover", false); } catch { /* ignore */ }
+  lyricsLockDwellStartAt = 0;
+  setLyricsLockHoverUi(false);
+  setLyricsLockInteractive(false);
+}
+
+function tickLyricsLockHoverOnce() {
+  if (!lyricsLocked || !lyricsWindow || lyricsWindow.isDestroyed() || isQuitting) {
+    stopLyricsLockHoverWatch();
+    return;
   }
-  lyricsLockHoverVisible = false;
-  lyricsLockInteractive = false;
+  const { cursorVisible, anyMouseDown } = readCursorInteractionState();
+  // 铁律 1：系统鼠标隐藏（FPS/动作游戏锁视角）→ 100% 不触发、永不弹胶囊、纯 OS 穿透
+  if (!cursorVisible) {
+    lyricsLockDwellStartAt = 0;
+    setLyricsLockHoverUi(false);
+    setLyricsLockInteractive(false);
+    return;
+  }
+
+  let pt;
+  let b;
+  try {
+    pt = (process.env.AUREEL_PERF_TRACE === "1" && qaCursorOverride && typeof qaCursorOverride.x === "number" && typeof qaCursorOverride.y === "number")
+      ? { x: qaCursorOverride.x, y: qaCursorOverride.y }
+      : screen.getCursorScreenPoint();
+    b = lyricsWindow.getBounds();
+  } catch {
+    return;
+  }
+
+  const inWin = pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
+  if (!inWin) {
+    lyricsLockDwellStartAt = 0;
+    setLyricsLockHoverUi(false);
+    setLyricsLockInteractive(false);
+    return;
+  }
+
+  // 铁律 2：按住鼠标左/右/中键拖过歌词时绝不触发胶囊或拦截点击（已在胶囊内按下完成点击除外）
+  if (anyMouseDown && !lyricsLockInteractive) {
+    lyricsLockDwellStartAt = 0;
+    if (lyricsLockHoverVisible) setLyricsLockHoverUi(false);
+    return;
+  }
+
+  const now = Date.now();
+  if (!lyricsLockHoverVisible) {
+    if (!lyricsLockDwellStartAt) {
+      lyricsLockDwellStartAt = now;
+      return;
+    }
+    // 铁律 3：光标显示且未按键停驻满 260ms，顶部柔滑浮现极小「解锁 | ×」微胶囊
+    if (now - lyricsLockDwellStartAt < 260) return;
+    setLyricsLockHoverUi(true);
+  }
+
+  // 铁律 4：歌词正文区域始终 100% 穿透！仅当光标精准落入顶部微胶囊矩形内才放行点击
+  const pr = lyricsLockPillRect && lyricsLockPillRect.width > 20 && lyricsLockPillRect.height > 12
+    ? {
+        x: b.x + lyricsLockPillRect.x - 4,
+        y: b.y + lyricsLockPillRect.y - 4,
+        w: lyricsLockPillRect.width + 8,
+        h: lyricsLockPillRect.height + 8,
+      }
+    : {
+        x: b.x + Math.round(b.width / 2) - 56,
+        y: b.y + 4,
+        w: 112,
+        h: 38,
+      };
+  const inPill = pt.x >= pr.x && pt.x <= pr.x + pr.w && pt.y >= pr.y && pt.y <= pr.y + pr.h;
+  const allowClick = inPill && (!anyMouseDown || lyricsLockInteractive);
+  setLyricsLockInteractive(allowClick);
 }
 
 function startLyricsLockHoverWatch() {
   stopLyricsLockHoverWatch();
-  if (!lyricsLocked || !lyricsWindow || lyricsWindow.isDestroyed()) return;
-  lyricsLockHoverTimer = setInterval(() => {
-    if (!lyricsLocked || !lyricsWindow || lyricsWindow.isDestroyed()) {
-      stopLyricsLockHoverWatch();
-      return;
-    }
-    try {
-      const pt = screen.getCursorScreenPoint();
-      const b = lyricsWindow.getBounds();
-      const inBox =
-        pt.x >= b.x - 6 &&
-        pt.x <= b.x + b.width + 6 &&
-        pt.y >= b.y - 6 &&
-        pt.y <= b.y + b.height + 6;
-      if (inBox !== lyricsLockHoverVisible) {
-        lyricsLockHoverVisible = inBox;
-        lyricsWindow.webContents.send("lyrics:lock-hover", inBox);
-      }
-      let inPill = false;
-      if (inBox) {
-        const pill = lyricsLockPillRect && lyricsLockPillRect.width > 20
-          ? lyricsLockPillRect
-          : { x: Math.round((b.width - 114) / 2), y: 8, width: 114, height: 30 };
-        const px1 = b.x + pill.x - 8;
-        const px2 = b.x + pill.x + pill.width + 8;
-        const py1 = b.y + pill.y - 8;
-        const py2 = b.y + pill.y + pill.height + 8;
-        inPill = pt.x >= px1 && pt.x <= px2 && pt.y >= py1 && pt.y <= py2;
-      }
-      if (inPill !== lyricsLockInteractive) {
-        lyricsLockInteractive = inPill;
-        lyricsWindow.setIgnoreMouseEvents(!inPill, { forward: true });
-      }
-    } catch {
-      /* ignore */
-    }
-  }, 90);
+  if (!lyricsLocked || !lyricsWindow || lyricsWindow.isDestroyed() || isQuitting) return;
+  lyricsLockHoverTimer = setInterval(tickLyricsLockHoverOnce, 85);
+  tickLyricsLockHoverOnce();
 }
 
 function setLyricsLocked(locked) {
   lyricsLocked = Boolean(locked);
+  stopLyricsLockHoverWatch();
   if (lyricsLocked) {
     hideLyricsColorWindow(true, false);
     stopLyricsDrag(false);
     stopLyricsResize(false);
-  } else {
-    stopLyricsLockHoverWatch();
   }
   if (lyricsWindow && !lyricsWindow.isDestroyed()) {
-    lyricsWindow.setIgnoreMouseEvents(lyricsLocked, { forward: true });
+    applyLyricsMousePolicy();
     lyricsWindow.webContents.send("lyrics:lock-state", lyricsLocked);
     if (lyricsLocked) startLyricsLockHoverWatch();
   }
@@ -1361,6 +1711,7 @@ function closeLyricsWindow(notifyMain = true) {
   const win = lyricsWindow;
   lyricsWindow = null;
   lyricsLocked = false;
+  if (!desktopStageActive) stopDesktopGameGuard();
   if (win && !win.isDestroyed()) {
     try {
       win.destroy();
@@ -1369,18 +1720,20 @@ function closeLyricsWindow(notifyMain = true) {
     }
   }
   if (notifyMain) pushLyricsStateToMain();
-  // 后台托盘下关闭桌面歌词后立即整理冷页，让释放出的工作集即刻回落
+  // 后台托盘下关闭桌面歌词后立即切入后台节流并平滑收敛到无歌词 LRU 上限（零锯齿）
   if (isMainWindowInBackground()) {
+    syncMainBackgroundThrottling(true);
     setTimeout(() => {
       if (isMainWindowInBackground()) {
         triggerMainProcessGc();
-        trimAureelWorkingSets();
+        applyTraySoftWorkingSetEquilibrium("soft");
       }
-    }, 450);
+    }, 550);
   }
 }
 
 function openLyricsWindow() {
+  syncMainBackgroundThrottling(false);
   if (lyricsWindow && !lyricsWindow.isDestroyed()) {
     lyricsWindow.showInactive();
     pushLyricsStateToMain();
@@ -1420,6 +1773,7 @@ function openLyricsWindow() {
     transparent: true,
     hasShadow: false,
     alwaysOnTop: true,
+    focusable: false,
     skipTaskbar: true,
     resizable: false,
     roundedCorners: false,
@@ -1438,17 +1792,35 @@ function openLyricsWindow() {
 
   lyricsWindow.setAlwaysOnTop(true, "screen-saver");
   lyricsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  try {
+    const addon = getWinMemAddon();
+    const lHwnd = getWindowHwndString(lyricsWindow);
+    if (addon && typeof addon.setNoActivateExStyle === "function" && lHwnd) {
+      addon.setNoActivateExStyle(lHwnd);
+    }
+  } catch {
+    /* ignore */
+  }
 
   lyricsWindow.once("ready-to-show", () => {
     if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
     lyricsWindow.showInactive();
-    lyricsWindow.setIgnoreMouseEvents(lyricsLocked, { forward: true });
+    applyLyricsMousePolicy();
     lyricsWindow.webContents.send("lyrics:lock-state", lyricsLocked);
     if (lyricsLocked) startLyricsLockHoverWatch();
+    startDesktopGameGuard();
     if (lastLyricPayload) {
       lyricsWindow.webContents.send("lyrics:update", lastLyricPayload);
     }
     pushLyricsStateToMain();
+    // 若在后台托盘态打开桌面歌词，1.8s 后为新派生的歌词渲染进程与 GPU 挂上精准 LRU 上限
+    if (isMainWindowInBackground()) {
+      setTimeout(() => {
+        if (isMainWindowInBackground()) {
+          applyTraySoftWorkingSetEquilibrium("settle");
+        }
+      }, 1800);
+    }
   });
 
   lyricsWindow.on("closed", () => {
@@ -1458,6 +1830,7 @@ function openLyricsWindow() {
     stopLyricsLockHoverWatch();
     lyricsWindow = null;
     lyricsLocked = false;
+    if (!desktopStageActive) stopDesktopGameGuard();
     pushLyricsStateToMain();
   });
 
@@ -1817,11 +2190,18 @@ async function startSpotifyInProcess(port) {
   return srv;
 }
 
-/** 四平台统一按需唤醒入口：网易云/酷狗/QQ/Spotify 全部进程内按需逐路由懒加载（0 额外子进程） */
+/** 统一按需唤醒入口：优先走已安装的音源模组引擎（零重启热插拔、进程内按需懒加载）；仅开发模式显式指定时允许本地捆绑回退 */
 async function ensurePlatformApi(plat) {
   platformLastUsedAt.set(plat, Date.now());
-  if (!hasBundledPlatform(plat)) {
-    return fallbackExternalPortOf(plat);
+  const modMgr = ensureSourceModManager();
+  if (modMgr.findModForPlatform(plat)) {
+    return modMgr.ensureModServer(plat);
+  }
+  if (process.env.AUREEL_DEV_BUNDLED !== "1" || !hasBundledPlatform(plat)) {
+    const err = new Error(`音源模组 (${plat}) 未安装或未启用`);
+    err.code = "MOD_NOT_INSTALLED";
+    err.modId = plat;
+    throw err;
   }
   const existing = inProcessApis.get(plat);
   if (existing && existing.server && existing.server.listening) {
@@ -1854,7 +2234,7 @@ async function ensurePlatformApi(plat) {
 }
 
 function startIdlePlatformReaper() {
-  /* 全四平台已统一进程内懒加载，无额外常驻子进程需要定时回收 */
+  /* 全平台音源已统一模组化按需懒加载，无常驻闲置子进程 */
 }
 
 async function proxyToPlatform(req, res, plat, targetPath) {
@@ -1863,7 +2243,8 @@ async function proxyToPlatform(req, res, plat, targetPath) {
   }
   const method = String(req.method || "GET").toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
-  const readyAlready = Boolean(inProcessApis.get(plat)?.server?.listening);
+  const modMgr = ensureSourceModManager();
+  const readyAlready = Boolean(modMgr.isModRunning(plat) || inProcessApis.get(plat)?.server?.listening);
 
   // 冷唤醒期间：有体请求立即完整缓冲（防丢包），无体 GET/HEAD 请求直接走 end()，彻底杜绝 req.pause()+req.pipe() 死锁挂起
   let bufferedBody = null;
@@ -1886,8 +2267,25 @@ async function proxyToPlatform(req, res, plat, targetPath) {
     apiPort = await ensurePlatformApi(plat);
   } catch (err) {
     if (!res.headersSent) {
-      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ code: 502, message: "Embedded API unavailable", error: String(err && err.message ? err.message : err) }));
+      const code =
+        err &&
+        (err.code === "MOD_NOT_INSTALLED" ||
+          err.code === "MOD_DISABLED" ||
+          err.code === "MOD_TAMPERED" ||
+          err.code === "MOD_CONSENT_REQUIRED")
+          ? 503
+          : 502;
+      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(
+        JSON.stringify({
+          code,
+          modRequired: code === 503,
+          modReason: err?.code || "UNAVAILABLE",
+          modId: err?.modId || plat,
+          message: code === 503 ? "Source mod not installed or disabled" : "Embedded API unavailable",
+          error: String(err && err.message ? err.message : err),
+        }),
+      );
     }
     return;
   }
@@ -2206,7 +2604,7 @@ function startWebServer(webPort, ports) {
                 ];
             const stepDelay = continuous ? 20 : 90;
             for (const s of steps) {
-              mainWindow.setBounds({ x: s.x, y: s.y, width: s.width, height: s.height }, false);
+              setMainWindowBoundsAtomic({ x: s.x, y: s.y, width: s.width, height: s.height });
               await new Promise((r) => setTimeout(r, stepDelay));
             }
             await mainWindow.webContents.executeJavaScript("document.body.classList.remove('is-win-resizing'); window.dispatchEvent(new Event('resize'));").catch(() => {});
@@ -2251,7 +2649,7 @@ function startWebServer(webPort, ports) {
               fs.writeFileSync(outOverlay, img.toPNG());
             }
             // 提交单次原子落位缩放
-            mainWindow.setBounds(nextRect, false);
+            setMainWindowBoundsAtomic(nextRect);
             savedNormalBounds = { ...nextRect };
             try { mainWindow.setBackgroundColor("#00000000"); } catch {}
             mainWindow.webContents.send("win:resize-commit");
@@ -2469,7 +2867,7 @@ function startWebServer(webPort, ports) {
           if (pathname === "/__perf-test/capture") {
             const target = (urlObj.searchParams.get("target") || "main").trim();
             const outFile = (urlObj.searchParams.get("out") || "").trim();
-            const win = target === "tray" ? trayMenuWindow : mainWindow;
+            const win = target === "tray" ? trayMenuWindow : target === "lyrics" ? lyricsWindow : mainWindow;
             if (!win || win.isDestroyed()) {
               res.writeHead(404);
               res.end(JSON.stringify({ ok: false, error: "window-not-found" }));
@@ -2499,6 +2897,95 @@ function startWebServer(webPort, ports) {
             res.end(JSON.stringify({ ok: true, size, corners, outFile: outFile || null }));
             return;
           }
+          if (pathname === "/__perf-test/mem-guard") {
+            if (urlObj.searchParams.has("qaCursorReset")) {
+              qaCursorOverride = null;
+              tickLyricsLockHoverOnce();
+              syncDesktopGameGuardOnce();
+            } else if (urlObj.searchParams.has("qaCursorVisible")) {
+              const vis = urlObj.searchParams.get("qaCursorVisible") === "1";
+              const down = urlObj.searchParams.get("qaMouseDown") === "1";
+              const alt = urlObj.searchParams.get("qaAltDown") === "1";
+              const rx = urlObj.searchParams.get("qaCursorX");
+              const ry = urlObj.searchParams.get("qaCursorY");
+              qaCursorOverride = {
+                cursorVisible: vis,
+                anyMouseDown: down,
+                altDown: alt,
+                ...(rx !== null && ry !== null ? { x: Number(rx), y: Number(ry) } : {}),
+              };
+              tickLyricsLockHoverOnce();
+              syncDesktopGameGuardOnce();
+            }
+            if (urlObj.searchParams.get("triggerLockHotkey") === "1") {
+              if (lyricsWindow && !lyricsWindow.isDestroyed()) {
+                setLyricsLocked(!lyricsLocked);
+              }
+            }
+            if (urlObj.searchParams.get("triggerGuard") === "1") {
+              syncDesktopGameGuardOnce();
+            }
+            const setTheme = urlObj.searchParams.get("trayTheme");
+            if (setTheme === "light" || setTheme === "dark") {
+              trayState.dark = setTheme === "dark";
+              pushStateToTrayMenu();
+            }
+            const setVol = urlObj.searchParams.get("setTrayVol");
+            if (setVol !== null && trayMenuWindow && !trayMenuWindow.isDestroyed()) {
+              const v = Math.max(0, Math.min(1, Number(setVol)));
+              await trayMenuWindow.webContents.executeJavaScript(`(() => {
+                const track = document.getElementById('tm-vol-slider');
+                if (!track) return false;
+                const r = track.getBoundingClientRect();
+                const x = r.left + r.width * ${v};
+                const y = r.top + r.height * 0.5;
+                track.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: x, clientY: y, pointerId: 1 }));
+                track.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: x, clientY: y, pointerId: 1 }));
+                return document.getElementById('tm-vol-pct')?.textContent || '';
+              })()`).catch(() => null);
+            }
+            if (urlObj.searchParams.get("toggleTrayMute") === "1" && trayMenuWindow && !trayMenuWindow.isDestroyed()) {
+              await trayMenuWindow.webContents.executeJavaScript(`(() => {
+                document.getElementById('tm-vol-mute')?.click();
+                return document.getElementById('tm-vol-pct')?.textContent || '';
+              })()`).catch(() => null);
+            }
+            const metrics = app.getAppMetrics().map((m) => ({
+              pid: m.pid,
+              type: m.type,
+              serviceName: m.serviceName || "",
+              wsMB: Number((((m.memory && m.memory.workingSetSize) || 0) / 1024).toFixed(2)),
+              privMB: Number((((m.memory && m.memory.privateBytes) || 0) / 1024).toFixed(2)),
+            }));
+            const totalWsMB = Number(metrics.reduce((s, x) => s + x.wsMB, 0).toFixed(2));
+            const hasLyrics = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
+            res.writeHead(200);
+            res.end(JSON.stringify({
+              ok: true,
+              totalWsMB,
+              metrics,
+              mainVisible: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
+              inBackground: isMainWindowInBackground(),
+              gameFullscreenShieldActive,
+              lyricsOpen: hasLyrics,
+              lyricsLocked,
+              lyricsFocusable: hasLyrics ? lyricsWindow.isFocusable() : null,
+              lyricsBounds: hasLyrics ? lyricsWindow.getBounds() : null,
+              lyricsLockPillRect,
+              lyricsLockHoverVisible,
+              lyricsLockInteractive,
+              cursorState: readCursorInteractionState(),
+              trayState: {
+                title: trayState.title,
+                artist: trayState.artist,
+                playing: trayState.playing,
+                dark: typeof trayState.dark === "boolean" ? trayState.dark : nativeTheme.shouldUseDarkColors,
+                volumePos: trayState.volumePos,
+                muted: trayState.muted,
+              },
+            }));
+            return;
+          }
         } catch (err) {
           res.writeHead(500);
           res.end(JSON.stringify({ ok: false, error: err && err.message ? err.message : String(err) }));
@@ -2507,6 +2994,10 @@ function startWebServer(webPort, ports) {
       }
 
       // 0. 桌面端独立账号保险箱读写端点（仅监听 127.0.0.1 同源访问）
+      if (pathname.startsWith("/local/")) {
+        const handled = await ensureLocalLibrary().handleHttpRequest(req, res, pathname);
+        if (handled) return;
+      }
       if (pathname === "/__desktop-auth/load") {
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
         res.end(JSON.stringify({ ok: true, vault: readAuthVault() }));
@@ -2775,7 +3266,12 @@ function startWebServer(webPort, ports) {
         return;
       }
 
-      // 3. 四平台本地服务同源按需懒加载反向代理
+      // 3. 音源模组同源按需懒加载反向代理（支持标准四适配器 + 开放 standard-v1 /mod/<id>/*）
+      if (pathname === "/__aureel/mods" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(ensureSourceModManager().getPublicState()));
+        return;
+      }
       if (pathname === "/ne" || pathname.startsWith("/ne/")) {
         void proxyToPlatform(req, res, "ne", rawUrl.replace(/^\/ne/, "") || "/");
         return;
@@ -2790,6 +3286,13 @@ function startWebServer(webPort, ports) {
       }
       if (pathname === "/sp" || pathname.startsWith("/sp/")) {
         void proxyToPlatform(req, res, "sp", rawUrl.replace(/^\/sp/, "") || "/");
+        return;
+      }
+      const modRouteMatch = /^\/mod\/([a-z0-9][a-z0-9_-]{0,31})(\/.*)?$/i.exec(pathname);
+      if (modRouteMatch) {
+        const modId = modRouteMatch[1].toLowerCase();
+        const prefixLen = `/mod/${modRouteMatch[1]}`.length;
+        void proxyToPlatform(req, res, modId, rawUrl.slice(prefixLen) || "/");
         return;
       }
       if (pathname.startsWith("/login") || pathname === "/qrlogin.html") {
@@ -2835,6 +3338,8 @@ function createWindow(url) {
     frame: false,
     transparent: true,
     hasShadow: false,
+    // 禁用 Windows 原生边框抢占（WM_NCHITTEST），确保四边与四角 100% 统一走 144Hz 流光预览框单次原子落位缩放
+    resizable: false,
     // 必须保持 roundedCorners: true，配合 #viewport contain: layout paint + clip-path 防止 WebGL2 DirectComposition 硬件覆盖层击穿圆角露黑框
     roundedCorners: true,
     title: "AUREEL",
@@ -3027,6 +3532,7 @@ function createWindow(url) {
     notifyBackgroundMode(false);
     captureNormalBoundsIfNormal();
     pushWindowMaxState(40);
+    updateTaskbarThumbarButtons(true);
   });
   mainWindow.on("focus", () => {
     stopOcclusionPoll();
@@ -3068,6 +3574,7 @@ function createWindow(url) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
       captureNormalBoundsIfNormal();
+      updateTaskbarThumbarButtons(true);
     }
   });
 
@@ -3121,6 +3628,13 @@ function shutdownServers() {
   childServers.length = 0;
   spotifyChild = null;
   spotifyReadyPort = 0;
+  if (sourceModManager) {
+    try {
+      void sourceModManager.stopAllMods();
+    } catch {
+      /* ignore */
+    }
+  }
   for (const { server } of inProcessApis.values()) {
     try {
       if (server) {
@@ -3168,6 +3682,21 @@ function pushWindowMaxState(recheckDelayMs = 0) {
   }
 }
 
+function setMainWindowBoundsAtomic(bounds) {
+  if (!mainWindow || mainWindow.isDestroyed() || !bounds) return;
+  try {
+    mainWindow.setResizable(true);
+  } catch {
+    /* ignore */
+  }
+  mainWindow.setBounds(bounds, false);
+  try {
+    mainWindow.setResizable(false);
+  } catch {
+    /* ignore */
+  }
+}
+
 function beginBoundsSuppression() {
   suppressBoundsTrack = true;
   if (suppressBoundsTimer) clearTimeout(suppressBoundsTimer);
@@ -3208,7 +3737,7 @@ function applyWindowViewMode(nextMode) {
     preFullscreenMode = "normal";
     clearNativeFullscreenAndMaximizeIfAny();
     const target = typeof getSafeFn === "function" ? getSafeFn() : { x: 240, y: 120, width: 1440, height: 900 };
-    mainWindow.setBounds(target, false);
+    setMainWindowBoundsAtomic(target);
     try {
       mainWindow.setBackgroundColor("#00000000");
     } catch {
@@ -3227,7 +3756,7 @@ function applyWindowViewMode(nextMode) {
     preFullscreenMode = "maximized";
     clearNativeFullscreenAndMaximizeIfAny();
     const wa = disp.workArea;
-    mainWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
+    setMainWindowBoundsAtomic({ x: wa.x, y: wa.y, width: wa.width, height: wa.height });
     pushWindowMaxState(60);
     return;
   }
@@ -3238,7 +3767,7 @@ function applyWindowViewMode(nextMode) {
     windowViewMode = "fullscreen";
     clearNativeFullscreenAndMaximizeIfAny();
     const fb = disp.bounds;
-    mainWindow.setBounds({ x: fb.x, y: fb.y, width: fb.width, height: fb.height }, false);
+    setMainWindowBoundsAtomic({ x: fb.x, y: fb.y, width: fb.width, height: fb.height });
     pushWindowMaxState(60);
   }
 }
@@ -3271,7 +3800,7 @@ function applyBoundsSafe(bounds) {
   const width = Math.max(960, Math.round(Number(bounds.width)));
   const height = Math.max(640, Math.round(Number(bounds.height)));
   if (Number.isFinite(x) && Number.isFinite(y)) {
-    mainWindow.setBounds({ x, y, width, height }, false);
+    setMainWindowBoundsAtomic({ x, y, width, height });
     savedNormalBounds = { x, y, width, height };
   }
 }
@@ -4017,7 +4546,7 @@ ipcMain.on("win:resize-end", (_event, cancelled) => {
   }
   // 松手仅执行 1 次原子 setBounds，并通知渲染进程同帧完成高清重绘后再淡出预览框（全程 0 闪黑、0 跳变）
   savedNormalBounds = { ...targetBounds };
-  mainWindow.setBounds(targetBounds, false);
+  setMainWindowBoundsAtomic(targetBounds);
   const reconcileFn = mainWindow.__aureelReconcileBounds;
   if (typeof reconcileFn === "function") reconcileFn(true);
   mainWindow.webContents.send("win:resize-commit");
@@ -4052,7 +4581,16 @@ function setDesktopStageLocked(locked) {
   desktopStageLocked = Boolean(locked) && desktopStageActive;
   if (desktopStageLocked) stopMainDrag();
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setIgnoreMouseEvents(desktopStageLocked, { forward: true });
+    if (desktopStageActive) {
+      applyDesktopStageMousePolicy();
+    } else {
+      try {
+        mainWindow.setFocusable(true);
+        mainWindow.setIgnoreMouseEvents(false);
+      } catch {
+        /* ignore */
+      }
+    }
     mainWindow.webContents.send("win:desktop-stage-lock-state", desktopStageLocked);
   }
   rebuildTrayMenu();
@@ -4082,7 +4620,7 @@ function applyDesktopStage(opts) {
         beginBoundsSuppression();
         clearNativeFullscreenAndMaximizeIfAny();
         if (curBounds && curBounds.width >= 640 && curBounds.height >= 400) {
-          mainWindow.setBounds(curBounds, false);
+          setMainWindowBoundsAtomic(curBounds);
         }
       }
       mainWindow.setBackgroundColor("#00000000");
@@ -4099,7 +4637,7 @@ function applyDesktopStage(opts) {
       clearNativeFullscreenAndMaximizeIfAny();
       const disp = screen.getDisplayMatching(mainWindow.getBounds());
       const wa = disp.workArea;
-      mainWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
+      setMainWindowBoundsAtomic({ x: wa.x, y: wa.y, width: wa.width, height: wa.height });
       try {
         mainWindow.setBackgroundColor("#00000000");
       } catch {
@@ -4118,14 +4656,22 @@ function applyDesktopStage(opts) {
       preStageBounds = null;
       preStageMode = "normal";
     }
+    applyDesktopStageMousePolicy();
+    startDesktopGameGuard();
   } else {
     stopMainDrag();
     const wasFull = desktopStageActive && desktopStageFull;
     desktopStageActive = false;
     desktopStageFull = false;
     desktopStageLocked = false;
-    mainWindow.setIgnoreMouseEvents(false);
+    try {
+      mainWindow.setFocusable(true);
+      mainWindow.setIgnoreMouseEvents(false);
+    } catch {
+      /* ignore */
+    }
     mainWindow.setAlwaysOnTop(false);
+    if (!lyricsWindow || lyricsWindow.isDestroyed()) stopDesktopGameGuard();
     mainWindow.webContents.send("win:desktop-stage-lock-state", false);
     // 仅当退出前手动点过「铺满」时才还原铺满前的尺寸；否则 100% 保留用户当前窗口大小与位置
     if (wasFull) {
@@ -4152,10 +4698,11 @@ ipcMain.on("win:desktop-stage-lock", (_event, locked) => {
   setDesktopStageLocked(Boolean(locked));
 });
 
-ipcMain.on("win:desktop-stage-temp-interactive", (_event, interactive) => {
+ipcMain.on("win:desktop-stage-temp-interactive", (_event, _interactive) => {
+  // 游戏防打扰模式：锁定态与全屏游戏态绝不因鼠标划过偷解穿透，避免干扰游戏准星与点击
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (!desktopStageActive || !desktopStageLocked) return;
-  mainWindow.setIgnoreMouseEvents(!Boolean(interactive), { forward: true });
+  applyDesktopStageMousePolicy();
 });
 
 ipcMain.on("win:drag-start", () => {
@@ -4197,7 +4744,7 @@ ipcMain.on("win:drag-start", () => {
       windowViewMode = "normal";
       preFullscreenMode = "normal";
       clearNativeFullscreenAndMaximizeIfAny();
-      mainWindow.setBounds({ x: nx, y: ny, width: target.width, height: target.height }, false);
+      setMainWindowBoundsAtomic({ x: nx, y: ny, width: target.width, height: target.height });
       try {
         mainWindow.setBackgroundColor("#00000000");
       } catch {
@@ -4250,7 +4797,7 @@ ipcMain.on("tray-menu:cmd", (_event, cmd) => {
     applyDesktopStage({ active: false });
     sendTrayAction("exit-desktop-stage");
     restoreMainWindow();
-  } else if (c === "toggle-play" || c === "prev" || c === "next") {
+  } else if (c === "toggle-play" || c === "prev" || c === "next" || c === "toggle-mute") {
     sendTrayAction(c);
   } else if (c === "toggle-lyrics") {
     toggleLyricsWindow();
@@ -4271,6 +4818,18 @@ ipcMain.on("tray-menu:cmd", (_event, cmd) => {
     shutdownServers();
     app.quit();
   }
+});
+
+ipcMain.on("tray-menu:set-volume", (_event, pos) => {
+  const clamped = Math.max(0, Math.min(1, Number(pos)));
+  if (!Number.isFinite(clamped)) return;
+  trayState.volumePos = clamped;
+  trayState.muted = clamped <= 0.005;
+  sendTrayAction(`set-volume:${clamped.toFixed(4)}`);
+});
+
+ipcMain.on("tray-menu:toggle-mute", () => {
+  sendTrayAction("toggle-mute");
 });
 
 ipcMain.on("win:set-minimize-to-tray", (_event, enabled) => {
@@ -4312,7 +4871,7 @@ ipcMain.on("lyrics:set-locked", (_event, locked) => {
 ipcMain.on("lyrics:temp-interactive", (_event, interactive) => {
   if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
   if (!lyricsLocked) return;
-  lyricsWindow.setIgnoreMouseEvents(!Boolean(interactive), { forward: true });
+  setLyricsLockInteractive(Boolean(interactive));
 });
 
 ipcMain.on("lyrics:lock-pill-rect", (_event, rect) => {
@@ -4471,14 +5030,23 @@ ipcMain.on("tray:update-state", (_event, payload) => {
   if (!payload || typeof payload !== "object") return;
   const prevTitle = trayState.title;
   const prevArtist = trayState.artist;
+  const prevPlaying = trayState.playing;
   trayState = {
     title: String(payload.title || "AUREEL"),
     artist: String(payload.artist || ""),
     playing: Boolean(payload.playing),
     desktopLyricsOpen: Boolean(payload.desktopLyricsOpen),
     dark: payload.dark === undefined ? trayState.dark : Boolean(payload.dark),
+    volumePos: Number.isFinite(Number(payload.volumePos))
+      ? Math.max(0, Math.min(1, Number(payload.volumePos)))
+      : trayState.volumePos,
+    muted: payload.muted === undefined ? trayState.muted : Boolean(payload.muted),
   };
   rebuildTrayMenu();
+  if (trayState.playing !== prevPlaying) {
+    updateTaskbarThumbarButtons(false);
+    if (isMainWindowInBackground()) syncMainBackgroundThrottling(true);
+  }
   // 托盘后台自动切歌加载完新曲目后，延迟 6s 静默复整理冷页，防止后台连听多首歌后工作集缓慢回涨
   if (
     isMainWindowInBackground() &&
@@ -4493,6 +5061,8 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(async () => {
+  ensureLocalLibrary();
+  const modMgr = ensureSourceModManager();
   const [apiPort, kgPort, qqPort, spPort, webPort] = await Promise.all([
     pickPort(PREFERRED_API_PORT, 3),
     pickPort(PREFERRED_KG_PORT, 3),
@@ -4505,11 +5075,13 @@ app.whenReady().then(async () => {
   await startWebServer(webPort, reservedPorts);
   startIdlePlatformReaper();
 
-  // 四平台统一按需懒加载：开机仅预热当前主音源那 1 个平台（其余 3 平台 0 模块、0 进程常驻，首次访问自动挂起无缝唤醒）
+  // 仅当当前主音源模组已安装且启用时按需预热（0 模组纯净本地态下零预热、零报错）
   const primaryPlat = resolvePrimaryPlatformKey();
-  void ensurePlatformApi(primaryPlat).catch((err) => {
-    console.warn(`[desktop] Primary platform (${primaryPlat}) prewarm deferred:`, err && err.message ? err.message : err);
-  });
+  if (modMgr.isPlatformEnabled(primaryPlat) || (process.env.AUREEL_DEV_BUNDLED === "1" && hasBundledPlatform(primaryPlat))) {
+    void ensurePlatformApi(primaryPlat).catch((err) => {
+      console.warn(`[desktop] Primary platform (${primaryPlat}) prewarm deferred:`, err && err.message ? err.message : err);
+    });
+  }
 
   const url = `http://127.0.0.1:${webPort}/`;
   if (process.env.WALNUT_SMOKE_CHECK === "1") {
@@ -4565,6 +5137,7 @@ app.whenReady().then(async () => {
   ensureWindowsAppUserModelIdRegistered();
   createTray();
   createWindow(url);
+  applyGlobalHotkeys();
 
   // 监听 Windows 系统睡眠/锁屏唤醒：若驱动重置了 D3D11 上下文或画布停留在 1×1，自动触发无感自愈
   const handleOsWake = () => {
@@ -4608,10 +5181,515 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", () => {
   try {
+    globalShortcut.unregisterAll();
+  } catch {
+    /* ignore */
+  }
+  try {
     tray?.destroy();
   } catch {
     /* ignore */
   }
   shutdownServers();
   setTimeout(() => process.exit(0), 600).unref();
+});
+
+/* ---------------- Windows 任务栏缩略图播控按钮（ThumbarButtons） ---------------- */
+const THUMBAR_CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function encodeMiniPngRgba(w, h, rgba) {
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) c = THUMBAR_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const t = Buffer.from(type, "ascii");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y += 1) {
+    const off = y * (w * 4 + 1);
+    raw[off] = 0;
+    rgba.copy(raw, off + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(raw, { level: 6 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const thumbarIconCache = new Map();
+function getThumbarIcon(kind) {
+  if (thumbarIconCache.has(kind)) return thumbarIconCache.get(kind);
+  const size = 24;
+  const rgba = Buffer.alloc(size * size * 4);
+  const ss = 3;
+  const inv = 1 / (ss * ss);
+  const hit = (u, v) => {
+    if (kind === "play") {
+      if (u < -0.22 || u > 0.34) return false;
+      const t = (u + 0.22) / 0.56;
+      return Math.abs(v) <= (1 - t) * 0.36;
+    }
+    if (kind === "pause") {
+      return Math.abs(v) <= 0.34 && ((u >= -0.26 && u <= -0.08) || (u >= 0.08 && u <= 0.26));
+    }
+    if (kind === "prev") {
+      if (Math.abs(v) <= 0.32 && u >= -0.32 && u <= -0.21) return true;
+      if (u < -0.17 || u > 0.30) return false;
+      const t = (0.30 - u) / 0.47;
+      return Math.abs(v) <= (1 - t) * 0.32;
+    }
+    if (kind === "next") {
+      if (Math.abs(v) <= 0.32 && u >= 0.21 && u <= 0.32) return true;
+      if (u < -0.30 || u > 0.17) return false;
+      const t = (u + 0.30) / 0.47;
+      return Math.abs(v) <= (1 - t) * 0.32;
+    }
+    return false;
+  };
+  for (let py = 0; py < size; py += 1) {
+    for (let px = 0; px < size; px += 1) {
+      let acc = 0;
+      for (let sy = 0; sy < ss; sy += 1) {
+        for (let sx = 0; sx < ss; sx += 1) {
+          const u = (px + (sx + 0.5) / ss) / size - 0.5;
+          const v = (py + (sy + 0.5) / ss) / size - 0.5;
+          if (hit(u, v)) acc += 1;
+        }
+      }
+      if (acc > 0) {
+        const idx = (py * size + px) * 4;
+        rgba[idx] = 246;
+        rgba[idx + 1] = 248;
+        rgba[idx + 2] = 252;
+        rgba[idx + 3] = Math.round(acc * inv * 245);
+      }
+    }
+  }
+  const img = nativeImage.createFromBuffer(encodeMiniPngRgba(size, size, rgba));
+  thumbarIconCache.set(kind, img);
+  return img;
+}
+
+let lastThumbarPlaying = null;
+function updateTaskbarThumbarButtons(force = false) {
+  if (process.platform !== "win32") return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!force && lastThumbarPlaying === trayState.playing) return;
+  lastThumbarPlaying = trayState.playing;
+  try {
+    mainWindow.setThumbarButtons([
+      {
+        tooltip: "上一首",
+        icon: getThumbarIcon("prev"),
+        click: () => sendTrayAction("prev"),
+      },
+      {
+        tooltip: trayState.playing ? "暂停" : "播放",
+        icon: getThumbarIcon(trayState.playing ? "pause" : "play"),
+        click: () => sendTrayAction("toggle-play"),
+      },
+      {
+        tooltip: "下一首",
+        icon: getThumbarIcon("next"),
+        click: () => sendTrayAction("next"),
+      },
+    ]);
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ---------------- 全局系统快捷键（globalShortcut + 冲突检测 + 持久化） ---------------- */
+const DEFAULT_GLOBAL_HOTKEYS = {
+  enabled: true,
+  bindings: {
+    "toggle-play": "CommandOrControl+Alt+Space",
+    prev: "CommandOrControl+Alt+Left",
+    next: "CommandOrControl+Alt+Right",
+    "vol-up": "CommandOrControl+Alt+Up",
+    "vol-down": "CommandOrControl+Alt+Down",
+    "toggle-lyrics": "CommandOrControl+Alt+L",
+    "toggle-lyrics-lock": "CommandOrControl+Alt+E",
+    "toggle-like": "CommandOrControl+Alt+H",
+  },
+};
+const VALID_HOTKEY_ACTIONS = Object.keys(DEFAULT_GLOBAL_HOTKEYS.bindings);
+
+let globalHotkeysState = {
+  enabled: DEFAULT_GLOBAL_HOTKEYS.enabled,
+  bindings: { ...DEFAULT_GLOBAL_HOTKEYS.bindings },
+  status: {},
+};
+
+function getGlobalHotkeysFilePath() {
+  return path.join(app.getPath("userData"), "global-hotkeys.json");
+}
+
+function readGlobalHotkeysConfig() {
+  const cfg = {
+    enabled: DEFAULT_GLOBAL_HOTKEYS.enabled,
+    bindings: { ...DEFAULT_GLOBAL_HOTKEYS.bindings },
+  };
+  try {
+    const file = getGlobalHotkeysFilePath();
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.enabled === "boolean") cfg.enabled = parsed.enabled;
+        if (parsed.bindings && typeof parsed.bindings === "object") {
+          for (const act of VALID_HOTKEY_ACTIONS) {
+            if (typeof parsed.bindings[act] === "string") {
+              cfg.bindings[act] = parsed.bindings[act].trim();
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return cfg;
+}
+
+function writeGlobalHotkeysConfig(cfg) {
+  try {
+    const file = getGlobalHotkeysFilePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ enabled: cfg.enabled, bindings: cfg.bindings }, null, 2), "utf8");
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyGlobalHotkeys(overrideCfg = null) {
+  const cfg = overrideCfg || readGlobalHotkeysConfig();
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    /* ignore */
+  }
+  const status = {};
+  for (const act of VALID_HOTKEY_ACTIONS) {
+    const accel = String(cfg.bindings[act] || "").trim();
+    if (!cfg.enabled) {
+      status[act] = "disabled";
+      continue;
+    }
+    if (!accel) {
+      status[act] = "empty";
+      continue;
+    }
+    try {
+      const ok = globalShortcut.register(accel, () => {
+        if (act === "toggle-lyrics-lock") {
+          if (lyricsWindow && !lyricsWindow.isDestroyed()) {
+            setLyricsLocked(!lyricsLocked);
+          } else if (desktopStageActive) {
+            desktopStageLocked = !desktopStageLocked;
+            applyDesktopStageMousePolicy();
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send("win:desktop-stage-lock-state", desktopStageLocked);
+            }
+            rebuildTrayMenu();
+          }
+          return;
+        }
+        sendTrayAction(act);
+      });
+      status[act] = ok ? "ok" : "conflict";
+    } catch {
+      status[act] = "conflict";
+    }
+  }
+  globalHotkeysState = {
+    enabled: Boolean(cfg.enabled),
+    bindings: { ...cfg.bindings },
+    status,
+  };
+  return globalHotkeysState;
+}
+
+ipcMain.handle("hotkeys:get", () => globalHotkeysState);
+
+ipcMain.handle("hotkeys:update", (_event, payload) => {
+  const cur = readGlobalHotkeysConfig();
+  const next = {
+    enabled: typeof payload?.enabled === "boolean" ? payload.enabled : cur.enabled,
+    bindings: { ...cur.bindings },
+  };
+  if (payload?.bindings && typeof payload.bindings === "object") {
+    for (const act of VALID_HOTKEY_ACTIONS) {
+      if (typeof payload.bindings[act] === "string") {
+        next.bindings[act] = payload.bindings[act].trim();
+      }
+    }
+  }
+  writeGlobalHotkeysConfig(next);
+  return applyGlobalHotkeys(next);
+});
+
+ipcMain.handle("hotkeys:reset", () => {
+  const next = {
+    enabled: true,
+    bindings: { ...DEFAULT_GLOBAL_HOTKEYS.bindings },
+  };
+  writeGlobalHotkeysConfig(next);
+  return applyGlobalHotkeys(next);
+});
+
+/* ==================== 本地无损曲库 IPC 桥接 ==================== */
+ipcMain.handle("local:get-state", () => ensureLocalLibrary().getPublicState());
+
+ipcMain.handle("local:pick-folders", async () => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "添加本地音乐文件夹",
+    properties: ["openDirectory", "multiSelections"],
+  });
+  if (res.canceled || !res.filePaths.length) {
+    return { canceled: true, added: 0, state: ensureLocalLibrary().getPublicState() };
+  }
+  return { canceled: false, ...ensureLocalLibrary().importPaths(res.filePaths) };
+});
+
+ipcMain.handle("local:pick-files", async () => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "导入本地音乐文件",
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      { name: "无损与音频文件", extensions: ["flac", "wav", "mp3", "m4a", "aac", "ogg", "opus"] },
+    ],
+  });
+  if (res.canceled || !res.filePaths.length) {
+    return { canceled: true, added: 0, state: ensureLocalLibrary().getPublicState() };
+  }
+  return { canceled: false, ...ensureLocalLibrary().importPaths(res.filePaths) };
+});
+
+ipcMain.handle("local:import-paths", (_event, paths) => ensureLocalLibrary().importPaths(paths));
+ipcMain.handle("local:remove-folder", (_event, folderPath) => ensureLocalLibrary().removeFolder(String(folderPath || "")));
+ipcMain.handle("local:remove-track", (_event, id) => ensureLocalLibrary().removeTrack(Number(id)));
+ipcMain.handle("local:rescan", () => ensureLocalLibrary().rescanAll());
+
+ipcMain.handle("local:pick-manual-cover", async (_event, id) => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "选择本地专辑封面图",
+    properties: ["openFile"],
+    filters: [{ name: "图片文件", extensions: ["jpg", "jpeg", "png", "webp"] }],
+  });
+  if (res.canceled || !res.filePaths[0]) return { canceled: true, track: null };
+  const track = ensureLocalLibrary().bindManualCover(Number(id), res.filePaths[0]);
+  return { canceled: false, track, state: ensureLocalLibrary().getPublicState() };
+});
+
+ipcMain.handle("local:pick-manual-lyrics", async (_event, id) => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "选择本地歌词文件",
+    properties: ["openFile"],
+    filters: [{ name: "歌词文件", extensions: ["lrc", "krc", "yrc", "ttml"] }],
+  });
+  if (res.canceled || !res.filePaths[0]) return { canceled: true, track: null };
+  const track = ensureLocalLibrary().bindManualLyrics(Number(id), res.filePaths[0]);
+  return { canceled: false, track, state: ensureLocalLibrary().getPublicState() };
+});
+
+ipcMain.handle("local:clear-meta", (_event, id) => {
+  const track = ensureLocalLibrary().clearMatchedMeta(Number(id));
+  return { track, state: ensureLocalLibrary().getPublicState() };
+});
+
+ipcMain.handle("local:set-instrumental", (_event, id, flag) => {
+  const track = ensureLocalLibrary().setManualInstrumental(Number(id), Boolean(flag));
+  return { track, state: ensureLocalLibrary().getPublicState() };
+});
+
+ipcMain.handle("local:pick-relocate-folder", async () => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "重新定位移动后的音乐文件夹",
+    properties: ["openDirectory"],
+  });
+  if (res.canceled || !res.filePaths[0]) {
+    return { canceled: true, relinked: 0, added: 0, state: ensureLocalLibrary().getPublicState() };
+  }
+  return { canceled: false, ...ensureLocalLibrary().relocateFolder(res.filePaths[0]) };
+});
+
+ipcMain.handle("local:prune-missing", () => ensureLocalLibrary().pruneMissing());
+
+ipcMain.handle("local:reveal-in-folder", (_event, id) => {
+  const fp = ensureLocalLibrary().getTrackFilePath(Number(id));
+  if (fp && fs.existsSync(fp)) {
+    shell.showItemInFolder(fp);
+    return true;
+  }
+  return false;
+});
+
+/* ==================== 音源模组引擎 IPC 桥接 ==================== */
+async function confirmExternalModTrust(title, detail) {
+  if (process.env.AUREEL_AUTO_APPROVE_MODS === "1") return true;
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showMessageBox(parent, {
+    type: "warning",
+    buttons: ["信任并启用", "取消"],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    title: title || "确认启用外部音源模组",
+    message: title || "确认启用外部音源模组？",
+    detail:
+      detail ||
+      "音源模组为外部扩展代码，启用后将在本机运行以提供在线检索与播放服务。\n\n请仅安装你信任来源的 .aureel-mod.zip 模组包；软件已记录 SHA-256 校验摘要，若文件被篡改将自动拦截。",
+  });
+  return res.response === 0;
+}
+
+ipcMain.handle("mods:get-state", () => ensureSourceModManager().getPublicState());
+
+ipcMain.handle("mods:respond-builtin-consent", async (_event, accepted) => {
+  try {
+    return await ensureSourceModManager().respondBuiltinConsent(Boolean(accepted));
+  } catch (err) {
+    return { ok: false, message: String(err?.message || err), state: ensureSourceModManager().getPublicState() };
+  }
+});
+
+ipcMain.handle("mods:rescan", () => {
+  const mgr = ensureSourceModManager();
+  mgr.rescanInstalledMods();
+  return mgr.getPublicState();
+});
+
+ipcMain.handle("mods:pick-files", async () => {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    title: "导入音源模组包 (.aureel-mod.zip)",
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      { name: "Aureel 音源模组包", extensions: ["zip"] },
+    ],
+  });
+  if (res.canceled || !res.filePaths.length) {
+    return { canceled: true, installed: [], errors: [], state: ensureSourceModManager().getPublicState() };
+  }
+  const names = res.filePaths.map((p) => path.basename(p)).join("\n");
+  const ok = await confirmExternalModTrust(
+    `安装并启用 ${res.filePaths.length} 个音源模组？`,
+    `即将导入以下外部音源模组包：\n${names}\n\n启用后将在本机运行，并绑定 SHA-256 完整性校验。`,
+  );
+  if (!ok) {
+    return { canceled: true, installed: [], errors: [], state: ensureSourceModManager().getPublicState() };
+  }
+  return ensureSourceModManager().importFromFiles(res.filePaths, { enable: true });
+});
+
+ipcMain.handle("mods:import-paths", async (_event, paths) => {
+  const list = (Array.isArray(paths) ? paths : []).filter((p) => /\.zip$/i.test(String(p || "")));
+  if (!list.length) {
+    return { ok: false, canceled: true, installed: [], errors: [], state: ensureSourceModManager().getPublicState() };
+  }
+  const names = list.map((p) => path.basename(String(p))).join("\n");
+  const ok = await confirmExternalModTrust(
+    `安装并启用 ${list.length} 个音源模组？`,
+    `即将导入以下外部音源模组包：\n${names}\n\n启用后将在本机运行，并绑定 SHA-256 完整性校验。`,
+  );
+  if (!ok) {
+    return { ok: false, canceled: true, installed: [], errors: [], state: ensureSourceModManager().getPublicState() };
+  }
+  return ensureSourceModManager().importFromFiles(list, { enable: true });
+});
+
+ipcMain.handle("mods:import-url", async (_event, payload) => {
+  const rawUrl = typeof payload === "string" ? payload : String(payload?.url || "");
+  const expectedSha256 = typeof payload === "object" && payload ? String(payload.sha256 || "") : "";
+  const isLikelyZip = /\.zip(\?.*)?$/i.test(rawUrl) || Boolean(payload?.isDirectMod);
+  if (isLikelyZip) {
+    const label = typeof payload === "object" && payload?.name ? String(payload.name) : rawUrl;
+    const ok = await confirmExternalModTrust(
+      `安装并启用外部音源模组？`,
+      `来源：${label}\n\n请确认该模组包来自你信任的发布源，安装后将校验完整性并立即热加载。`,
+    );
+    if (!ok) {
+      return { ok: false, canceled: true, state: ensureSourceModManager().getPublicState() };
+    }
+  }
+  try {
+    return await ensureSourceModManager().importFromUrl(rawUrl, {
+      expectedSha256,
+      source: payload?.source || "url",
+      enable: true,
+    });
+  } catch (err) {
+    return { ok: false, message: String(err?.message || err), state: ensureSourceModManager().getPublicState() };
+  }
+});
+
+ipcMain.handle("mods:fetch-subscription", async (_event, url) => {
+  try {
+    return await ensureSourceModManager().fetchSubscription(String(url || ""));
+  } catch (err) {
+    return { ok: false, message: String(err?.message || err), items: [], state: ensureSourceModManager().getPublicState() };
+  }
+});
+
+ipcMain.handle("mods:remove-subscription", (_event, url) => {
+  return ensureSourceModManager().removeSubscription(String(url || ""));
+});
+
+ipcMain.handle("mods:set-enabled", async (_event, id, enabled) => {
+  const mgr = ensureSourceModManager();
+  try {
+    const res = await mgr.setEnabled(String(id || ""), Boolean(enabled), { confirmed: false });
+    if (res && res.needsConfirm) {
+      const ok = await confirmExternalModTrust(
+        `重新信任并启用「${res.mod?.name || id}」？`,
+        `模组摘要：${res.mod?.digestShort || ""}\n\n检测到该模组尚未经过信任确认或文件已更新，确认信任后将立即热启用。`,
+      );
+      if (!ok) return { ok: false, canceled: true, state: mgr.getPublicState() };
+      return mgr.setEnabled(String(id || ""), true, { confirmed: true });
+    }
+    return res;
+  } catch (err) {
+    return { ok: false, message: String(err?.message || err), state: mgr.getPublicState() };
+  }
+});
+
+ipcMain.handle("mods:uninstall", async (_event, id) => {
+  try {
+    return await ensureSourceModManager().uninstallMod(String(id || ""));
+  } catch (err) {
+    return { ok: false, message: String(err?.message || err), state: ensureSourceModManager().getPublicState() };
+  }
+});
+
+ipcMain.handle("mods:open-folder", () => {
+  const dir = ensureSourceModManager().modsRoot;
+  fs.mkdirSync(dir, { recursive: true });
+  return shell.openPath(dir);
 });

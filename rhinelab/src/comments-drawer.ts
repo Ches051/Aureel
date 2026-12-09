@@ -17,6 +17,7 @@ import {
   renderCommentStickerHtml,
 } from "./comment-emoji";
 import type { Track } from "./player";
+import { isPlatformModEnabled } from "./source-mods";
 import { PLATFORM_META, platformOfTrackId, type MusicPlatform } from "./providers";
 import {
   deleteTrackComment,
@@ -682,15 +683,20 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
       listStageEl.hidden = true;
       scrubWrapEl.hidden = true;
       centerStateEl.hidden = false;
+      const crossOpts: Array<["netease" | "qq" | "kugou", string]> = [
+        ["netease", "网易云"],
+        ["qq", "QQ 音乐"],
+        ["kugou", "酷狗"],
+      ];
+      const crossButtons = crossOpts
+        .filter(([p]) => isPlatformModEnabled(p))
+        .map(([p, label]) => `<button type="button" class="eg-pick-btn" data-cd-cross="${p}">${label}</button>`)
+        .join("");
       centerStateEl.innerHTML =
         `<div class="eg-state-card">` +
           `<div class="eg-state-title">Spotify 暂不提供单曲评论</div>` +
-          `<div class="eg-state-desc">可查看其他平台同名曲乐评</div>` +
-          `<div class="eg-spotify-picks">` +
-            `<button type="button" class="eg-pick-btn" data-cd-cross="netease">网易云</button>` +
-            `<button type="button" class="eg-pick-btn" data-cd-cross="qq">QQ 音乐</button>` +
-            `<button type="button" class="eg-pick-btn" data-cd-cross="kugou">酷狗</button>` +
-          `</div>` +
+          `<div class="eg-state-desc">${crossButtons ? "可查看其他已启用音源的同名曲乐评" : "可在「设置 → 音源模组」启用更多平台查看同名曲乐评"}</div>` +
+          (crossButtons ? `<div class="eg-spotify-picks">${crossButtons}</div>` : "") +
         `</div>`;
       return;
     }

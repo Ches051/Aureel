@@ -28,6 +28,7 @@ import {
   type CrateHoloRig,
   type VfdScreenController,
 } from "./discover-crate-fx";
+import { getEnabledPlatforms, isPlatformModEnabled } from "./source-mods";
 import {
   PLATFORM_META,
   PLATFORM_ORDER,
@@ -473,6 +474,16 @@ export function createDiscoverGallery(callbacks: DiscoverGalleryCallbacks): Disc
   async function refreshGalleryContent() {
     if (!crateGroup) return;
     const seq = ++loadSeq;
+    const enabledList = getEnabledPlatforms();
+    if (!enabledList.length) {
+      clearCrates();
+      setStatus("当前未启用在线音源模组 · 可在「设置 → 音源模组」导入", false);
+      return;
+    }
+    if (!isPlatformModEnabled(activePlatform)) {
+      activePlatform = enabledList[0];
+      syncHudButtons();
+    }
     setStatus(`正在检索 ${PLATFORM_META[activePlatform].shortName} 档案馆藏…`, true);
     clearCrates();
 
@@ -1058,7 +1069,9 @@ export function createDiscoverGallery(callbacks: DiscoverGalleryCallbacks): Disc
       }
       return;
     }
-    activePlatform = callbacks.getPrimaryPlatform();
+    const enabledList = getEnabledPlatforms();
+    const desiredPlat = callbacks.getPrimaryPlatform();
+    activePlatform = enabledList.includes(desiredPlat) ? desiredPlat : (enabledList[0] ?? "netease");
     darkMode = readInitialDark(callbacks.getIsDarkTheme);
     if (initialCategory) activeCategory = initialCategory;
 
@@ -1074,7 +1087,7 @@ export function createDiscoverGallery(callbacks: DiscoverGalleryCallbacks): Disc
         `<button type="button" class="dg-cat-btn${c.id === activeCategory ? " is-active" : ""}" data-dg-cat="${c.id}"><span>${c.label}</span></button>`,
     ).join("");
 
-    const platHtml = PLATFORM_ORDER.map((pid) => {
+    const platHtml = enabledList.map((pid) => {
       const m = PLATFORM_META[pid];
       return `<button type="button" class="dg-plat-btn${pid === activePlatform ? " is-active" : ""}" data-dg-plat="${pid}"><i></i><span>${m.shortName}</span></button>`;
     }).join("");

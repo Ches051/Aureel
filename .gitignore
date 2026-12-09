@@ -38,3 +38,6 @@
 /rhinelab/vite.err.log
 /rhinelab/vite.out.log
 /rhinelab/鍚姩缁堢.cmd
+
+# Exclude local standalone source-mod packager script (keeps public repo 100% pure core)
+/desktop-builder/build-source-mods.mjs

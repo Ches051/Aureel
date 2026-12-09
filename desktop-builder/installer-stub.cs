@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -718,9 +721,31 @@ namespace AureelSetup {
         _closeBtn.IsEnabled = true;
 
         if (autoLaunch && File.Exists(exePath)) {
-          LaunchInstalledApp();
-          await Task.Delay(420);
-          Close();
+          if (LaunchInstalledApp()) {
+            await Task.Delay(420);
+            Close();
+          }
+        }
+      } catch (InstallIntegrityException iex) {
+        _installing = false;
+        SetOrbitSpinning(false);
+        _installBtn.IsEnabled = true;
+        _installBtn.Content = "重试安装";
+        _pathBox.IsEnabled = true;
+        _browseBtn.IsEnabled = true;
+        _swDesktop.IsEnabled = true;
+        _swLaunch.IsEnabled = true;
+        _closeBtn.IsEnabled = true;
+        SetUiState("核心文件可能被安全软件拦截，已中止创建快捷方式", 0f);
+        string msg =
+          "核心程序未能完整写入或已被安全软件拦截（缺失：" + iex.MissingSummary + "），已中止创建桌面快捷方式。\n\n" +
+          "建议处理方式：\n" +
+          "1. 打开安全软件（Windows 安全中心 / 360 / 火绒 / 电脑管家）的「隔离区」，将 Aureel 恢复并加入信任；\n" +
+          "2. 也可在发布页下载免安装绿色版（Portable ZIP），解压后直接双击 Aureel.exe。\n\n" +
+          "是否现在打开安装目录查看？";
+        var res = MessageBox.Show(this, msg, "安装被拦截", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (res == MessageBoxResult.Yes && Directory.Exists(iex.InstallDir)) {
+          try { Process.Start("explorer.exe", "\"" + iex.InstallDir + "\""); } catch {}
         }
       } catch (Exception ex) {
         _installing = false;
@@ -737,33 +762,115 @@ namespace AureelSetup {
       }
     }
 
-    private void LaunchInstalledApp() {
-      if (string.IsNullOrEmpty(_installedExe) || !File.Exists(_installedExe)) return;
+    private bool LaunchInstalledApp() {
+      if (string.IsNullOrEmpty(_installedExe) || !File.Exists(_installedExe)) {
+        MessageBox.Show(
+          this,
+          "未找到主程序 Aureel.exe，可能已被安全软件移入隔离区。\n请在安全软件隔离区中恢复并加入信任，或改用免安装绿色版。",
+          "无法启动 Aureel",
+          MessageBoxButton.OK,
+          MessageBoxImage.Warning);
+        return false;
+      }
       try {
         Process.Start(new ProcessStartInfo {
           FileName = _installedExe,
           WorkingDirectory = System.IO.Path.GetDirectoryName(_installedExe) ?? "",
           UseShellExecute = true,
         });
-      } catch {}
+        return true;
+      } catch (Win32Exception wex) {
+        string hint;
+        if (wex.NativeErrorCode == 225 || wex.NativeErrorCode == 226 || wex.NativeErrorCode == 5) {
+          hint = "系统或安全软件拦截了 Aureel.exe 的运行。\n请将其加入信任列表后重试，或右键安装目录中的 Aureel.exe 手动启动。";
+        } else if (wex.NativeErrorCode == 2) {
+          hint = "主程序 Aureel.exe 已被移除，请检查安全软件隔离区。";
+        } else {
+          hint = "无法启动 Aureel.exe：" + wex.Message;
+        }
+        MessageBox.Show(this, hint, "无法启动 Aureel", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+      } catch (Exception ex) {
+        MessageBox.Show(this, "无法启动 Aureel.exe：" + ex.Message, "无法启动 Aureel", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+      }
     }
+  }
+
+  internal sealed class InstallIntegrityException : Exception {
+    public readonly string InstallDir;
+    public readonly string MissingSummary;
+    public InstallIntegrityException(string installDir, string missingSummary)
+      : base("核心文件完整性校验未通过：" + missingSummary) {
+      InstallDir = installDir;
+      MissingSummary = missingSummary;
+    }
+  }
+
+  internal sealed class InstallOptions {
+    public bool CreateDesktopShortcut = true;
+    public bool RegisterSystem = true;
+    public string CustomShortcutDir = null;
+  }
+
+  [ComImport]
+  [Guid("00021401-0000-0000-C000-000000000046")]
+  internal class ShellLink {}
+
+  [ComImport]
+  [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  [Guid("000214F9-0000-0000-C000-000000000046")]
+  internal interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, int fFlags);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+    void GetHotkey(out short pwHotkey);
+    void SetHotkey(short wHotkey);
+    void GetShowCmd(out int piShowCmd);
+    void SetShowCmd(int iShowCmd);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+    void Resolve(IntPtr hwnd, int fFlags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
   }
 
   internal static class InstallerCore {
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("WNARCZIP");
+    private static readonly int[] RetryDelaysMs = new[] { 150, 300, 450, 650, 850, 1000, 1100 };
 
     public static string PerformInstall(string installDir, bool createDesktopShortcut, Action<string, float> onProgress) {
-      onProgress("正在等待旧版本退出…", 0.03f);
-      // Gracefully wait up to 4.5s for running Aureel to flush prefs and exit before forcing kill
-      for (int waitRound = 0; waitRound < 15; waitRound++) {
-        if (Process.GetProcessesByName("Aureel").Length == 0) break;
-        Thread.Sleep(300);
-      }
-      foreach (var p in Process.GetProcessesByName("Aureel")) {
-        try { p.Kill(); p.WaitForExit(2500); } catch {}
-      }
-      Thread.Sleep(260);
+      var opts = new InstallOptions {
+        CreateDesktopShortcut = createDesktopShortcut,
+        RegisterSystem = true,
+        CustomShortcutDir = null,
+      };
+      return PerformInstall(installDir, opts, onProgress);
+    }
 
+    public static string PerformInstall(string installDir, InstallOptions opts, Action<string, float> onProgress) {
+      if (opts == null) opts = new InstallOptions();
+
+      if (opts.RegisterSystem) {
+        onProgress("正在等待旧版本退出…", 0.03f);
+        // Gracefully wait up to 4.5s for running Aureel to flush prefs and exit before forcing kill
+        for (int waitRound = 0; waitRound < 15; waitRound++) {
+          if (Process.GetProcessesByName("Aureel").Length == 0) break;
+          Thread.Sleep(300);
+        }
+        foreach (var p in Process.GetProcessesByName("Aureel")) {
+          try { p.Kill(); p.WaitForExit(2500); } catch {}
+        }
+        Thread.Sleep(260);
+      }
+
+      installDir = System.IO.Path.GetFullPath(installDir);
       onProgress("正在校验内置安装包载荷…", 0.06f);
       string selfPath = Assembly.GetExecutingAssembly().Location;
       long payloadOffset;
@@ -803,7 +910,7 @@ namespace AureelSetup {
             } else {
               string parent = System.IO.Path.GetDirectoryName(destPath);
               if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-              for (int attempt = 0; attempt < 4; attempt++) {
+              for (int attempt = 0; attempt <= RetryDelaysMs.Length; attempt++) {
                 try {
                   using (var src = entry.Open())
                   using (var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None)) {
@@ -811,16 +918,16 @@ namespace AureelSetup {
                   }
                   break;
                 } catch (IOException) {
-                  if (attempt >= 3) throw;
-                  Thread.Sleep(320);
+                  if (attempt >= RetryDelaysMs.Length) throw;
+                  Thread.Sleep(RetryDelaysMs[attempt]);
                 } catch (UnauthorizedAccessException) {
-                  if (attempt >= 3) throw;
-                  Thread.Sleep(320);
+                  if (attempt >= RetryDelaysMs.Length) throw;
+                  Thread.Sleep(RetryDelaysMs[attempt]);
                 }
               }
             }
             if (done % 12 == 0 || done == total) {
-              float p = 0.08f + 0.82f * ((float)done / total);
+              float p = 0.08f + 0.80f * ((float)done / total);
               onProgress(string.Format("正在释放核心组件 ({0}/{1})…", done, total), p);
             }
           }
@@ -828,56 +935,93 @@ namespace AureelSetup {
       }
 
       string exePath = System.IO.Path.Combine(installDir, "Aureel.exe");
+      string ffmpegPath = System.IO.Path.Combine(installDir, "ffmpeg.dll");
+      string mainCjsPath = System.IO.Path.Combine(installDir, "resources", "app", "main.cjs");
       string uninstallExe = System.IO.Path.Combine(installDir, "Uninstall Aureel.exe");
-      string iconPath = System.IO.Path.Combine(installDir, "resources", "app", "icon.ico");
+      string iconPngPath = System.IO.Path.Combine(installDir, "resources", "app", "icon.png");
+      string iconIcoPath = System.IO.Path.Combine(installDir, "resources", "app", "icon.ico");
 
-      // 清理旧版本可能残留的 Uninstall.cmd
+      // 解压后安全自检：等待实时查杀扫描窗口后，确认核心可执行与入口文件真实存在再建快捷方式（杜绝空壳白快捷方式）
+      onProgress("正在校验核心程序完整性…", 0.90f);
+      Thread.Sleep(450);
+      var missing = new List<string>();
+      if (!File.Exists(exePath) || new FileInfo(exePath).Length < 10L * 1024L * 1024L) missing.Add("Aureel.exe");
+      if (!File.Exists(ffmpegPath) || new FileInfo(ffmpegPath).Length < 100L * 1024L) missing.Add("ffmpeg.dll");
+      if (!File.Exists(mainCjsPath) || new FileInfo(mainCjsPath).Length < 1024L) missing.Add("resources\\app\\main.cjs");
+      if (missing.Count > 0) {
+        throw new InstallIntegrityException(installDir, string.Join("、", missing.ToArray()));
+      }
+
+      // 清理旧版本可能残留的 Uninstall.cmd 与 trim-ws.exe
       try {
         string legacyCmd = System.IO.Path.Combine(installDir, "Uninstall.cmd");
         if (File.Exists(legacyCmd)) File.Delete(legacyCmd);
       } catch {}
+      try {
+        string legacyTrim = System.IO.Path.Combine(installDir, "resources", "app", "trim-ws.exe");
+        if (File.Exists(legacyTrim)) File.Delete(legacyTrim);
+      } catch {}
 
       onProgress("正在创建快捷方式…", 0.93f);
-      if (createDesktopShortcut) {
+      if (!string.IsNullOrEmpty(opts.CustomShortcutDir)) {
+        Directory.CreateDirectory(opts.CustomShortcutDir);
+        string customLnk = System.IO.Path.Combine(opts.CustomShortcutDir, "Aureel.lnk");
+        CreateShortcut(customLnk, exePath, installDir, exePath, 0, "Aureel");
+      } else if (opts.CreateDesktopShortcut) {
         string desktopLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Aureel.lnk");
-        CreateShortcut(desktopLnk, exePath, installDir, iconPath, "Aureel");
+        CreateShortcut(desktopLnk, exePath, installDir, exePath, 0, "Aureel");
       }
 
-      // 严格单图标：开始菜单仅创建唯一一个 Aureel 快捷方式，不建第二卸载图标
-      string startMenuDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Aureel");
-      Directory.CreateDirectory(startMenuDir);
-      string startLnk = System.IO.Path.Combine(startMenuDir, "Aureel.lnk");
-      CreateShortcut(startLnk, exePath, installDir, iconPath, "Aureel");
-      try {
-        string oldUninstallLnk = System.IO.Path.Combine(startMenuDir, "卸载 Aureel.lnk");
-        if (File.Exists(oldUninstallLnk)) File.Delete(oldUninstallLnk);
-      } catch {}
+      if (opts.RegisterSystem) {
+        // 严格单图标：开始菜单仅创建唯一一个 Aureel 快捷方式，不建第二卸载图标，图标直接指向 Aureel.exe 内嵌资源
+        string startMenuDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Aureel");
+        Directory.CreateDirectory(startMenuDir);
+        string startLnk = System.IO.Path.Combine(startMenuDir, "Aureel.lnk");
+        CreateShortcut(startLnk, exePath, installDir, exePath, 0, "Aureel");
+        try {
+          string oldUninstallLnk = System.IO.Path.Combine(startMenuDir, "卸载 Aureel.lnk");
+          if (File.Exists(oldUninstallLnk)) File.Delete(oldUninstallLnk);
+        } catch {}
 
-      onProgress("正在注册系统应用与卸载器…", 0.96f);
-      long totalBytes = 0;
-      try {
-        foreach (var f in Directory.EnumerateFiles(installDir, "*", SearchOption.AllDirectories)) {
-          try { totalBytes += new FileInfo(f).Length; } catch {}
-        }
-      } catch {}
+        onProgress("正在注册系统应用与卸载器…", 0.96f);
+        long totalBytes = 0;
+        try {
+          foreach (var f in Directory.EnumerateFiles(installDir, "*", SearchOption.AllDirectories)) {
+            try { totalBytes += new FileInfo(f).Length; } catch {}
+          }
+        } catch {}
 
-      using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Aureel")) {
-        if (key != null) {
-          key.SetValue("DisplayName", "Aureel", RegistryValueKind.String);
-          key.SetValue("DisplayVersion", BuildMeta.Version, RegistryValueKind.String);
-          key.SetValue("Publisher", "Aureel", RegistryValueKind.String);
-          key.SetValue("DisplayIcon", iconPath, RegistryValueKind.String);
-          key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
-          key.SetValue("UninstallString", "\"" + uninstallExe + "\"", RegistryValueKind.String);
-          key.SetValue("QuietUninstallString", "\"" + uninstallExe + "\" --silent", RegistryValueKind.String);
-          key.SetValue("EstimatedSize", (int)Math.Max(1, totalBytes / 1024), RegistryValueKind.DWord);
-          key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-          key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Aureel")) {
+          if (key != null) {
+            key.SetValue("DisplayName", "Aureel", RegistryValueKind.String);
+            key.SetValue("DisplayVersion", BuildMeta.Version, RegistryValueKind.String);
+            key.SetValue("Publisher", "Aureel", RegistryValueKind.String);
+            key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);
+            key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
+            key.SetValue("UninstallString", "\"" + uninstallExe + "\"", RegistryValueKind.String);
+            key.SetValue("QuietUninstallString", "\"" + uninstallExe + "\" --silent", RegistryValueKind.String);
+            key.SetValue("EstimatedSize", (int)Math.Max(1, totalBytes / 1024), RegistryValueKind.DWord);
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+          }
         }
+
+        // 一次性注册 Windows 通知中心 AppUserModelId（替代旧版运行期 trim-ws.exe）
+        try {
+          using (var aumidKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\com.aureel.music")) {
+            if (aumidKey != null) {
+              aumidKey.SetValue("DisplayName", "Aureel", RegistryValueKind.String);
+              string aumidIcon = File.Exists(iconPngPath) ? iconPngPath : (File.Exists(iconIcoPath) ? iconIcoPath : "");
+              if (!string.IsNullOrEmpty(aumidIcon)) {
+                aumidKey.SetValue("IconUri", aumidIcon, RegistryValueKind.String);
+              }
+            }
+          }
+        } catch {}
+
+        // 通知 Windows 资源管理器与任务栏立即刷新新应用图标缓存
+        try { SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero); } catch {}
       }
-
-      // 通知 Windows 资源管理器与任务栏立即刷新新应用图标缓存
-      try { SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero); } catch {}
 
       return exePath;
     }
@@ -885,23 +1029,43 @@ namespace AureelSetup {
     [DllImport("shell32.dll")]
     private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
 
-    private static void CreateShortcut(string lnkPath, string targetPath, string workDir, string iconPath, string desc) {
-      Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-      if (shellType == null) return;
-      object shell = Activator.CreateInstance(shellType);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, string dwItem2);
+
+    private static void CreateShortcutCore(string lnkPath, string targetPath, string workDir, string iconFilePath, int iconIndex, string desc) {
+      var link = (IShellLinkW)new ShellLink();
       try {
-        object sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
-        Type scType = sc.GetType();
-        scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { targetPath });
-        scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workDir });
-        if (File.Exists(iconPath)) {
-          scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconPath + ",0" });
+        link.SetPath(targetPath);
+        link.SetWorkingDirectory(workDir);
+        link.SetDescription(desc);
+        if (!string.IsNullOrEmpty(iconFilePath) && File.Exists(iconFilePath)) {
+          link.SetIconLocation(iconFilePath, iconIndex);
         }
-        scType.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { desc });
-        scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+        var file = (IPersistFile)link;
+        file.Save(lnkPath, false);
       } finally {
-        try { Marshal.FinalReleaseComObject(shell); } catch {}
+        try { Marshal.FinalReleaseComObject(link); } catch {}
       }
+      try { SHChangeNotify(0x00002000, 0x0005, lnkPath, null); } catch {}
+    }
+
+    private static void CreateShortcut(string lnkPath, string targetPath, string workDir, string iconFilePath, int iconIndex, string desc) {
+      if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) {
+        CreateShortcutCore(lnkPath, targetPath, workDir, iconFilePath, iconIndex, desc);
+        return;
+      }
+      Exception captured = null;
+      var t = new Thread(() => {
+        try {
+          CreateShortcutCore(lnkPath, targetPath, workDir, iconFilePath, iconIndex, desc);
+        } catch (Exception ex) {
+          captured = ex;
+        }
+      });
+      t.SetApartmentState(ApartmentState.STA);
+      t.Start();
+      t.Join();
+      if (captured != null) throw new InvalidOperationException("创建快捷方式失败：" + captured.Message, captured);
     }
   }
 
@@ -909,10 +1073,24 @@ namespace AureelSetup {
     [STAThread]
     private static void Main(string[] args) {
       if (args != null && args.Length > 0 && string.Equals(args[0], "--silent", StringComparison.OrdinalIgnoreCase)) {
-        string dir = args.Length > 1
+        string dir = args.Length > 1 && !args[1].StartsWith("--")
           ? args[1]
           : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Aureel");
-        InstallerCore.PerformInstall(dir, true, (s, p) => {});
+        var opts = new InstallOptions {
+          CreateDesktopShortcut = true,
+          RegisterSystem = true,
+          CustomShortcutDir = null,
+        };
+        for (int i = 1; i < args.Length; i++) {
+          if (string.Equals(args[i], "--no-register", StringComparison.OrdinalIgnoreCase)) {
+            opts.RegisterSystem = false;
+          } else if (string.Equals(args[i], "--no-shortcuts", StringComparison.OrdinalIgnoreCase)) {
+            opts.CreateDesktopShortcut = false;
+          } else if (string.Equals(args[i], "--shortcut-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) {
+            opts.CustomShortcutDir = args[++i];
+          }
+        }
+        InstallerCore.PerformInstall(dir, opts, (s, p) => {});
         return;
       }
       if (args != null && args.Length > 0 && string.Equals(args[0], "--update", StringComparison.OrdinalIgnoreCase)) {

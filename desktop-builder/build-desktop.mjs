@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import {
-  buildIco,
+  buildHybridAureelIco,
   renderAureelFaviconSvg,
   renderAureelIconPng,
   renderTrayMonochromePng,
@@ -12,7 +13,6 @@ import {
 const ROOT = fs.realpathSync.native("d:\\播放器 - 副本");
 const RHINELAB = path.join(ROOT, "rhinelab");
 const ELECTRON_DIST = path.join(ROOT, "node_modules", ".pnpm", "electron@44.8.0", "node_modules", "electron", "dist");
-const API_NODE_MODULES = path.join(ROOT, "_api", "node_modules");
 const BUILDER_DIR = path.join(ROOT, "desktop-builder");
 const APP_META_PATH = path.join(BUILDER_DIR, "app-meta.json");
 const APP_META = JSON.parse(fs.readFileSync(APP_META_PATH, "utf8"));
@@ -20,10 +20,101 @@ const APP_VERSION = String(APP_META.version || "1.0.0").trim();
 const RELEASE_DIR = path.join(ROOT, "release");
 const APP_OUT = path.join(RELEASE_DIR, "Aureel-win-x64");
 const SETUP_EXE = path.join(RELEASE_DIR, `Aureel-Setup-v${APP_VERSION}.exe`);
-const ZIP_OUT = path.join(RELEASE_DIR, `Aureel-v${APP_VERSION}-win-x64.zip`);
+const PORTABLE_ZIP = path.join(RELEASE_DIR, `Aureel-v${APP_VERSION}-Portable-win-x64.zip`);
 const SHA_OUT = path.join(RELEASE_DIR, "SHA256SUMS.txt");
+const MANIFEST_PATH = path.join(BUILDER_DIR, "app.manifest");
 const CSC_EXE = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
 const WPF_DIR = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF";
+
+const STRIP_NODE_DIR_NAMES = new Set([
+  ".git",
+  ".pnpm",
+  ".bin",
+  ".github",
+  ".vscode",
+  "node-windows",
+  "test",
+  "tests",
+  "__tests__",
+  "testdata",
+  "docs",
+  "examples",
+]);
+
+const STRIP_NODE_FILE_NAMES = new Set([
+  ".modules.yaml",
+  ".pnpm-workspace-state-v1.json",
+  ".npmignore",
+  ".eslintrc",
+  ".eslintrc.json",
+  ".eslintrc.js",
+  ".prettierrc",
+  ".travis.yml",
+  ".editorconfig",
+  ".gitignore",
+  ".DS_Store",
+  "Thumbs.db",
+]);
+
+const STRIP_NODE_EXTS = new Set([
+  ".ps1",
+  ".psm1",
+  ".psd1",
+  ".cmd",
+  ".bat",
+  ".vbs",
+  ".vbe",
+  ".wsf",
+  ".wsh",
+  ".hta",
+  ".reg",
+  ".sh",
+  ".bash",
+  ".exe",
+  ".dll",
+  ".com",
+  ".msi",
+  ".so",
+  ".dylib",
+  ".map",
+  ".md",
+  ".markdown",
+  ".rs",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".h",
+  ".hpp",
+  ".gyp",
+  ".gypi",
+  ".lock",
+  ".toml",
+]);
+
+const NON_WIN64_PLATFORM_RE = /^(darwin|linux|android|freebsd|openbsd|sunos|aix|alpine)-|(?:^|[-_])(ia32|arm64|armv7|armv6|ppc64|s390x|riscv64|musl)(?:$|[-_])/i;
+
+function shouldKeepNodePayloadEntry(baseDir, srcP, entry) {
+  const rel = path.relative(baseDir, srcP).replaceAll("\\", "/");
+  const segs = rel.split("/");
+  for (const seg of segs) {
+    if (STRIP_NODE_DIR_NAMES.has(seg)) return false;
+  }
+  if (segs.includes("prebuilds")) {
+    for (const seg of segs) {
+      if (NON_WIN64_PLATFORM_RE.test(seg)) return false;
+    }
+  }
+  if (STRIP_NODE_FILE_NAMES.has(entry.name)) return false;
+  if (!entry.isDirectory()) {
+    const lower = entry.name.toLowerCase();
+    if (lower.endsWith(".d.ts") || lower.endsWith(".d.mts") || lower.endsWith(".d.cts") || lower.endsWith(".test-d.ts")) {
+      return false;
+    }
+    const ext = path.extname(lower);
+    if (STRIP_NODE_EXTS.has(ext)) return false;
+  }
+  return true;
+}
 
 const KEEP_LOCALES = new Set(["zh-CN.pak", "en-US.pak"]);
 const PRUNE_WEB_REL = new Set([
@@ -56,11 +147,10 @@ console.log("[1/6] Syncing brand SVG + building production frontend (rhinelab)..
 fs.writeFileSync(path.join(RHINELAB, "public", "favicon.svg"), renderAureelFaviconSvg(), "utf8");
 execSync("npx vite build", { cwd: RHINELAB, stdio: "inherit" });
 
-console.log("[2/6] Generating 4x4 SSAA Aureel app & monochrome tray icons (.ico + .png)...");
+console.log("[2/6] Generating 4x4 SSAA Aureel hybrid BMP+PNG .ico & monochrome tray icons...");
 const iconSizes = [16, 24, 32, 48, 64, 128, 256];
-const iconPngs = iconSizes.map((s) => renderAureelIconPng(s));
-const icoBuf = buildIco(iconPngs, iconSizes);
-const png256Buf = iconPngs[iconPngs.length - 1];
+const icoBuf = buildHybridAureelIco(iconSizes);
+const png256Buf = renderAureelIconPng(256);
 const trayDarkPng = renderTrayMonochromePng(32, true);
 const trayLightPng = renderTrayMonochromePng(32, false);
 
@@ -78,7 +168,7 @@ copyDirClean(ELECTRON_DIST, APP_OUT, (srcP, entry) => {
 
 fs.renameSync(path.join(APP_OUT, "electron.exe"), path.join(APP_OUT, "Aureel.exe"));
 
-console.log("[4/6] Copying web bundle + embedded 4-platform APIs + compiling Uninstall Aureel.exe...");
+console.log("[4/6] Copying web bundle + Source Mod Engine + compiling Uninstall Aureel.exe...");
 const appDir = path.join(APP_OUT, "resources", "app");
 fs.mkdirSync(appDir, { recursive: true });
 
@@ -98,6 +188,8 @@ fs.writeFileSync(
 );
 fs.copyFileSync(APP_META_PATH, path.join(appDir, "app-meta.json"));
 fs.copyFileSync(path.join(BUILDER_DIR, "main.cjs"), path.join(appDir, "main.cjs"));
+fs.copyFileSync(path.join(BUILDER_DIR, "local-library.cjs"), path.join(appDir, "local-library.cjs"));
+fs.copyFileSync(path.join(BUILDER_DIR, "mod-manager.cjs"), path.join(appDir, "mod-manager.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "preload.cjs"), path.join(appDir, "preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "lyrics-preload.cjs"), path.join(appDir, "lyrics-preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "desktop-lyrics.html"), path.join(appDir, "desktop-lyrics.html"));
@@ -124,50 +216,157 @@ execSync(
 );
 fs.rmSync(patcherExe, { force: true });
 
-// 编译内置图形化卸载器 Uninstall Aureel.exe（位于安装目录，不在开始菜单创建第二图标，完整注册 Windows 卸载）
+// 编译内置图形化卸载器 Uninstall Aureel.exe（附带标准 Win32 清单，不触发旧版 UAC 启发式误判）
 const uninstallerCs = path.join(BUILDER_DIR, "uninstaller.cs");
 const uninstallerExe = path.join(APP_OUT, "Uninstall Aureel.exe");
 execSync(
-  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/out:${uninstallerExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll "${uninstallerCs}"`,
+  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/win32manifest:${MANIFEST_PATH}" "/out:${uninstallerExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll "${uninstallerCs}"`,
   { stdio: "inherit" },
 );
 
-// 编译超轻量 4 KB 托盘休眠工作集整理器 trim-ws.exe（仅在隐藏到托盘深度休眠释放 3D/缓存后对自身进程树调用 Win32 SetProcessWorkingSetSize）
-const trimWsCs = path.join(BUILDER_DIR, "trim-ws.cs");
-const trimWsExe = path.join(appDir, "trim-ws.exe");
-execSync(
-  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/out:${trimWsExe}" "${trimWsCs}"`,
-  { stdio: "inherit" },
-);
+// 编译极简进程内原生 N-API 模块 aureel-win-mem.node（MSVC 2022 原生 x64 DLL，0 独立 .exe、0 子进程创建、强制仅操作自身 Aureel.exe 进程树）
+function compileWinMemAddon(outDir, appVersion) {
+  const srcC = path.join(BUILDER_DIR, "win-mem-addon.c");
+  if (!fs.existsSync(srcC)) {
+    throw new Error(`Missing native addon source: ${srcC}`);
+  }
+  const vsRoots = [
+    "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022",
+    "C:\\Program Files\\Microsoft Visual Studio\\2022",
+  ];
+  let msvcRoot = "";
+  for (const vsBase of vsRoots) {
+    if (!fs.existsSync(vsBase)) continue;
+    for (const ed of ["BuildTools", "Community", "Professional", "Enterprise"]) {
+      const vcTools = path.join(vsBase, ed, "VC", "Tools", "MSVC");
+      if (!fs.existsSync(vcTools)) continue;
+      const vers = fs.readdirSync(vcTools).sort().reverse();
+      for (const v of vers) {
+        const cand = path.join(vcTools, v);
+        if (fs.existsSync(path.join(cand, "bin", "Hostx64", "x64", "cl.exe"))) {
+          msvcRoot = cand;
+          break;
+        }
+      }
+      if (msvcRoot) break;
+    }
+    if (msvcRoot) break;
+  }
+  const sdkIncRoot = "C:\\Program Files (x86)\\Windows Kits\\10\\Include";
+  let sdkVer = "";
+  if (fs.existsSync(sdkIncRoot)) {
+    const vers = fs.readdirSync(sdkIncRoot).filter((v) => /^\d+\.\d+\.\d+\.\d+$/.test(v)).sort().reverse();
+    if (vers.length > 0) sdkVer = vers[0];
+  }
+  if (!msvcRoot || !sdkVer) {
+    throw new Error(`MSVC 2022 or Windows 10/11 SDK not found (msvc=${msvcRoot}, sdk=${sdkVer})`);
+  }
 
-for (const [srcName, dstName] of [
-  ["_kugou_api", "kugou_api"],
-  ["_qq_api", "qq_api"],
-  ["_spotify_api", "spotify_api"],
-]) {
-  const srcDir = path.join(ROOT, srcName);
-  if (fs.existsSync(srcDir)) {
-    copyDirClean(srcDir, path.join(appDir, dstName), (srcP, entry) => {
-      const rel = path.relative(srcDir, srcP).replaceAll("\\", "/");
-      if (rel === ".git" || rel.startsWith(".git/")) return false;
-      if (entry.name === ".modules.yaml" || entry.name === ".pnpm-workspace-state-v1.json") return false;
-      return true;
-    });
+  const clExe = path.join(msvcRoot, "bin", "Hostx64", "x64", "cl.exe");
+  const rcExe = `C:\\Program Files (x86)\\Windows Kits\\10\\bin\\${sdkVer}\\x64\\rc.exe`;
+  const tmpDir = path.join(RELEASE_DIR, "_win_mem_build.tmp");
+  if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpDir, { recursive: true });
+
+  const outNode = path.join(outDir, "aureel-win-mem.node");
+  const verParts = String(appVersion || "1.0.0").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  while (verParts.length < 4) verParts.push(0);
+  const rcPath = path.join(tmpDir, "win-mem-addon.rc");
+  const resPath = path.join(tmpDir, "win-mem-addon.res");
+  const objPath = path.join(tmpDir, "win-mem-addon.obj");
+  const rcText = [
+    "#include <winver.h>",
+    "VS_VERSION_INFO VERSIONINFO",
+    ` FILEVERSION ${verParts[0]},${verParts[1]},${verParts[2]},${verParts[3]}`,
+    ` PRODUCTVERSION ${verParts[0]},${verParts[1]},${verParts[2]},${verParts[3]}`,
+    " FILEFLAGSMASK 0x3fL",
+    " FILEFLAGS 0x0L",
+    " FILEOS 0x40004L",
+    " FILETYPE 0x2L",
+    " FILESUBTYPE 0x0L",
+    "BEGIN",
+    '  BLOCK "StringFileInfo"',
+    "  BEGIN",
+    '    BLOCK "040904b0"',
+    "    BEGIN",
+    '      VALUE "CompanyName", "Aureel"',
+    '      VALUE "FileDescription", "Aureel Native Memory Helper"',
+    `      VALUE "FileVersion", "${verParts.join(".")}"`,
+    '      VALUE "InternalName", "aureel-win-mem.node"',
+    '      VALUE "OriginalFilename", "aureel-win-mem.node"',
+    '      VALUE "ProductName", "Aureel"',
+    `      VALUE "ProductVersion", "${appVersion}"`,
+    "    END",
+    "  END",
+    '  BLOCK "VarFileInfo"',
+    "  BEGIN",
+    '    VALUE "Translation", 0x0409, 1200',
+    "  END",
+    "END",
+    "",
+  ].join("\r\n");
+  fs.writeFileSync(rcPath, rcText, "utf8");
+
+  const env = {
+    ...process.env,
+    INCLUDE: [
+      path.join(msvcRoot, "include"),
+      `C:\\Program Files (x86)\\Windows Kits\\10\\Include\\${sdkVer}\\ucrt`,
+      `C:\\Program Files (x86)\\Windows Kits\\10\\Include\\${sdkVer}\\um`,
+      `C:\\Program Files (x86)\\Windows Kits\\10\\Include\\${sdkVer}\\shared`,
+    ].join(";"),
+    LIB: [
+      path.join(msvcRoot, "lib", "x64"),
+      `C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\${sdkVer}\\ucrt\\x64`,
+      `C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\${sdkVer}\\um\\x64`,
+    ].join(";"),
+    PATH: `${path.join(msvcRoot, "bin", "Hostx64", "x64")};${process.env.PATH || ""}`,
+  };
+
+  try {
+    let resArg = "";
+    if (fs.existsSync(rcExe)) {
+      execSync(`"${rcExe}" /nologo /fo "${resPath}" "${rcPath}"`, { env, stdio: "inherit" });
+      resArg = `"${resPath}"`;
+    }
+    execSync(
+      `"${clExe}" /nologo /O2 /MT /LD /W3 /GS /guard:cf /Fo"${objPath}" "${srcC}" ${resArg} /Fe"${outNode}" /link /NOLOGO /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /GUARD:CF kernel32.lib user32.lib shell32.lib`,
+      { env, stdio: "inherit" },
+    );
+    const kb = (fs.statSync(outNode).size / 1024).toFixed(1);
+    console.log(`COMPILED_WIN_MEM_ADDON_OK path=${outNode} size=${kb}KB`);
+  } finally {
+    if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const extra of [".exp", ".lib"]) {
+      const p = outNode.replace(/\.node$/i, extra);
+      if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+    }
   }
 }
+
+compileWinMemAddon(appDir, APP_VERSION);
+
+// Folia 同款构建期音源模组开关：
+// - 默认若本机存在独立打包模块且未设 AUREEL_BUNDLED_SOURCES=none，则把指定模组预置进 resources/app/bundled-mods/（开箱即用、可单源开关与热覆盖）；
+// - 设置 AUREEL_BUNDLED_SOURCES=none 时产出 100% 纯净无源版；设置逗号列表（如 netease,kugou）可按需裁剪。
+const bundledSpecRaw = String(process.env.AUREEL_BUNDLED_SOURCES ?? "netease,kugou,qq,spotify").trim().toLowerCase();
+let bundledIds = [];
+if (bundledSpecRaw && bundledSpecRaw !== "none" && bundledSpecRaw !== "0" && bundledSpecRaw !== "false") {
+  const localPackager = path.join(BUILDER_DIR, "build-source-mods.mjs");
+  if (fs.existsSync(localPackager)) {
+    const modPackager = await import(pathToFileURL(localPackager).href);
+    if (typeof modPackager.assembleBundledMods === "function") {
+      const requested = bundledSpecRaw.split(",").map((s) => s.trim()).filter(Boolean);
+      bundledIds = modPackager.assembleBundledMods(path.join(appDir, "bundled-mods"), requested);
+    }
+  }
+}
+console.log(`[4/6] Bundled source mods: ${bundledIds.length ? bundledIds.join(", ") : "(none - pure core edition)"}`);
 
 const distDir = path.join(RHINELAB, "dist");
 copyDirClean(distDir, path.join(appDir, "web"), (srcP) => {
   const rel = path.relative(distDir, srcP).replaceAll("\\", "/");
   return !PRUNE_WEB_REL.has(rel);
-});
-
-const apiDestNm = path.join(appDir, "api", "node_modules");
-copyDirClean(API_NODE_MODULES, apiDestNm, (srcP, entry) => {
-  const rel = path.relative(API_NODE_MODULES, srcP).replaceAll("\\", "/");
-  if (rel === ".pnpm" || rel === ".bin" || rel.startsWith(".pnpm/") || rel.startsWith(".bin/")) return false;
-  if (entry.name === ".modules.yaml" || entry.name === ".pnpm-workspace-state-v1.json") return false;
-  return true;
 });
 
 const readmeText = [
@@ -176,7 +375,11 @@ const readmeText = [
   "",
   "【直接运行】",
   "  解压整个文件夹后，双击 Aureel.exe 即可直接启动使用，",
-  "  无需安装 Node.js 或任何运行环境，内置本地曲库服务会自动随软件启停。",
+  "  无需安装 Node.js 或任何运行环境，内置本地无损曲库与音源模组引擎。",
+  "",
+  "【音源模组管理】",
+  "  打开「设置 → 音源模组」可随时按需开关任意音源、拖入新版 .aureel-mod.zip",
+  "  进行单源热覆盖更新，或粘贴自定义模组订阅链接扩展更多音源（无需重启）。",
   "",
   "【卸载方法】",
   "  可在 Windows「设置 → 应用 → 已安装的应用」中找到 Aureel 点击卸载，",
@@ -216,7 +419,7 @@ execSync(
 );
 
 execSync(
-  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/out:${stubExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "${stubCsTmp}"`,
+  `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/win32manifest:${MANIFEST_PATH}" "/out:${stubExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "${stubCsTmp}"`,
   { stdio: "inherit" },
 );
 fs.rmSync(stubCsTmp, { force: true });
@@ -249,20 +452,25 @@ try {
 fs.rmSync(payloadZip, { force: true });
 fs.rmSync(stubExe, { force: true });
 
-console.log(`[6/6] Creating shareable single-file ZIP & SHA256SUMS.txt (v${APP_VERSION})...`);
-if (fs.existsSync(ZIP_OUT)) fs.rmSync(ZIP_OUT, { force: true });
+console.log(`[6/6] Creating Portable Folder ZIP & SHA256SUMS.txt (v${APP_VERSION})...`);
+if (fs.existsSync(PORTABLE_ZIP)) fs.rmSync(PORTABLE_ZIP, { force: true });
 execSync(
-  `powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Compress-Archive -Path '${SETUP_EXE}' -DestinationPath '${ZIP_OUT}' -CompressionLevel NoCompression -Force"`,
+  `powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${APP_OUT}', '${PORTABLE_ZIP}', [System.IO.Compression.CompressionLevel]::Optimal, $true)"`,
   { stdio: "inherit" },
 );
 
-// Generate SHA256SUMS.txt for GitHub Releases automatic integrity verification
+// Generate SHA256SUMS.txt for GitHub Releases automatic integrity verification (Setup + Portable ZIP)
 const setupHash = crypto.createHash("sha256").update(fs.readFileSync(SETUP_EXE)).digest("hex");
-fs.writeFileSync(SHA_OUT, `${setupHash}  ${path.basename(SETUP_EXE)}\n`, "utf8");
+const portableHash = crypto.createHash("sha256").update(fs.readFileSync(PORTABLE_ZIP)).digest("hex");
+fs.writeFileSync(
+  SHA_OUT,
+  `${setupHash}  ${path.basename(SETUP_EXE)}\n${portableHash}  ${path.basename(PORTABLE_ZIP)}\n`,
+  "utf8",
+);
 
 const exeMb = (fs.statSync(SETUP_EXE).size / 1024 / 1024).toFixed(1);
-const zipMb = (fs.statSync(ZIP_OUT).size / 1024 / 1024).toFixed(1);
+const zipMb = (fs.statSync(PORTABLE_ZIP).size / 1024 / 1024).toFixed(1);
 console.log(`DONE! Portable folder: ${APP_OUT}`);
 console.log(`DONE! One-click Setup: ${SETUP_EXE} (${exeMb} MB)`);
-console.log(`DONE! Single-file ZIP: ${ZIP_OUT} (${zipMb} MB)`);
-console.log(`DONE! Release SHA-256: ${SHA_OUT} (${setupHash.slice(0, 16)}...)`);
+console.log(`DONE! Portable ZIP:    ${PORTABLE_ZIP} (${zipMb} MB)`);
+console.log(`DONE! Release SHA-256: ${SHA_OUT} (Setup=${setupHash.slice(0, 12)}..., Portable=${portableHash.slice(0, 12)}...)`);

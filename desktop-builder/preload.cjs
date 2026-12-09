@@ -1,6 +1,6 @@
 "use strict";
 
-const { contextBridge, ipcRenderer, webFrame } = require("electron");
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
   minimize: () => ipcRenderer.invoke("win:minimize"),
@@ -89,6 +89,9 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
   },
   loadStudioPrefs: () => ipcRenderer.invoke("prefs:load-studio"),
   saveStudioPrefs: (data) => ipcRenderer.invoke("prefs:save-studio", data),
+  getGlobalHotkeys: () => ipcRenderer.invoke("hotkeys:get"),
+  updateGlobalHotkeys: (cfg) => ipcRenderer.invoke("hotkeys:update", cfg),
+  resetGlobalHotkeys: () => ipcRenderer.invoke("hotkeys:reset"),
   readClipboardText: () => ipcRenderer.invoke("clipboard:read-text"),
   writeClipboardText: (text) => ipcRenderer.invoke("clipboard:write-text", String(text ?? "")),
   getAppMeta: () => ipcRenderer.invoke("updater:get-meta"),
@@ -133,5 +136,47 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
     } catch {
       /* ignore */
     }
+  },
+  getPathForFile: (file) => {
+    try {
+      return webUtils && typeof webUtils.getPathForFile === "function" ? webUtils.getPathForFile(file) || "" : "";
+    } catch {
+      return "";
+    }
+  },
+  localLib: {
+    getState: () => ipcRenderer.invoke("local:get-state"),
+    pickFolders: () => ipcRenderer.invoke("local:pick-folders"),
+    pickFiles: () => ipcRenderer.invoke("local:pick-files"),
+    importPaths: (paths) => ipcRenderer.invoke("local:import-paths", Array.isArray(paths) ? paths : []),
+    removeFolder: (folderPath) => ipcRenderer.invoke("local:remove-folder", String(folderPath || "")),
+    removeTrack: (id) => ipcRenderer.invoke("local:remove-track", Number(id)),
+    rescan: () => ipcRenderer.invoke("local:rescan"),
+    pickManualCover: (id) => ipcRenderer.invoke("local:pick-manual-cover", Number(id)),
+    pickManualLyrics: (id) => ipcRenderer.invoke("local:pick-manual-lyrics", Number(id)),
+    clearMatchedMeta: (id) => ipcRenderer.invoke("local:clear-meta", Number(id)),
+    setInstrumental: (id, flag) => ipcRenderer.invoke("local:set-instrumental", Number(id), Boolean(flag)),
+    pickRelocateFolder: () => ipcRenderer.invoke("local:pick-relocate-folder"),
+    pruneMissing: () => ipcRenderer.invoke("local:prune-missing"),
+    revealInFolder: (id) => ipcRenderer.invoke("local:reveal-in-folder", Number(id)),
+  },
+  mods: {
+    getState: () => ipcRenderer.invoke("mods:get-state"),
+    rescan: () => ipcRenderer.invoke("mods:rescan"),
+    pickFiles: () => ipcRenderer.invoke("mods:pick-files"),
+    importPaths: (paths) => ipcRenderer.invoke("mods:import-paths", Array.isArray(paths) ? paths : []),
+    importUrl: (payload) => ipcRenderer.invoke("mods:import-url", payload),
+    fetchSubscription: (url) => ipcRenderer.invoke("mods:fetch-subscription", String(url || "")),
+    removeSubscription: (url) => ipcRenderer.invoke("mods:remove-subscription", String(url || "")),
+    setEnabled: (id, enabled) => ipcRenderer.invoke("mods:set-enabled", String(id || ""), Boolean(enabled)),
+    respondBuiltinConsent: (accepted) => ipcRenderer.invoke("mods:respond-builtin-consent", Boolean(accepted)),
+    uninstall: (id) => ipcRenderer.invoke("mods:uninstall", String(id || "")),
+    openFolder: () => ipcRenderer.invoke("mods:open-folder"),
+    onChange: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      const listener = (_event, state) => cb(state);
+      ipcRenderer.on("mods:changed", listener);
+      return () => ipcRenderer.removeListener("mods:changed", listener);
+    },
   },
 });

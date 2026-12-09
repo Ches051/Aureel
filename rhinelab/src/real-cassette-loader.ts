@@ -32,6 +32,11 @@ export function loadRealCassetteGltf(url: string): Promise<GLTF> {
   return promise;
 }
 
+/** 仅清空 GLB 解析 Promise 缓存（不动 3D 矩阵仍在使用的共享贴图，供托盘深休眠安全释放） */
+export function clearRealCassetteGltfPromises(): void {
+  cachedGltfPromises.clear();
+}
+
 /** 释放 GLB 解析缓存（调用 disposeThreeTree 销毁源场景后必须移除缓存项，否则托盘恢复重挂载会拿到空场景） */
 export function clearRealCassetteGltfCache(url?: string): void {
   if (url) {

@@ -7,6 +7,14 @@ import { escapeHtml } from "./html";
 import { loginProfile } from "./player";
 import { createScopedTidePlayer, type ScopedTidePlayer } from "./tide-overlay";
 import {
+  getEnabledPlatforms,
+  getSourceModsState,
+  isPlatformModEnabled,
+  onSourceModsChange,
+  openSourceDisclaimerModal,
+  pickAndImportModFiles,
+} from "./source-mods";
+import {
   PLATFORM_META,
   PLATFORM_ORDER,
   kugouFetchUserPlaylists,
@@ -73,6 +81,7 @@ export interface AccountHubCallbacks {
   onSpotifySignedOut?: () => void;
   onPrimaryChanged: (platform: MusicPlatform) => void;
   onNotify: (msg: string) => void;
+  onOpenModsSettings?: () => void;
   onOpen?: () => void;
   onClose?: () => void;
 }
@@ -286,10 +295,15 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
     window.setTimeout(() => node.remove(), 220);
   }
 
+  function activePlatformList(): MusicPlatform[] {
+    return getEnabledPlatforms();
+  }
+
   function switchDeck(next: MusicPlatform, playSound = true) {
-    if (!backdrop || next === selectedPlatform) return;
-    const prevIdx = Math.max(0, PLATFORM_ORDER.indexOf(selectedPlatform));
-    const nextIdx = Math.max(0, PLATFORM_ORDER.indexOf(next));
+    const list = activePlatformList();
+    if (!backdrop || next === selectedPlatform || !list.includes(next)) return;
+    const prevIdx = Math.max(0, list.indexOf(selectedPlatform));
+    const nextIdx = Math.max(0, list.indexOf(next));
     const dir: "down" | "up" = nextIdx >= prevIdx ? "down" : "up";
     const span = Math.abs(nextIdx - prevIdx);
     lastDeckIndex = prevIdx;
@@ -313,19 +327,22 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
-    const curIdx = Math.max(0, PLATFORM_ORDER.indexOf(selectedPlatform));
+    const list = activePlatformList();
+    if (!list.length) return;
+    const curIdx = Math.max(0, list.indexOf(selectedPlatform));
     if (e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation();
-      switchDeck(PLATFORM_ORDER[(curIdx + 1) % PLATFORM_ORDER.length]);
+      switchDeck(list[(curIdx + 1) % list.length]);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
-      switchDeck(PLATFORM_ORDER[(curIdx - 1 + PLATFORM_ORDER.length) % PLATFORM_ORDER.length]);
-    } else if (e.key >= "1" && e.key <= "4") {
+      switchDeck(list[(curIdx - 1 + list.length) % list.length]);
+    } else if (e.key >= "1" && e.key <= String(list.length)) {
       e.preventDefault();
       e.stopPropagation();
-      switchDeck(PLATFORM_ORDER[Number(e.key) - 1]);
+      const target = list[Number(e.key) - 1];
+      if (target) switchDeck(target);
     }
   }
 
@@ -341,26 +358,37 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
   }
 
   function applyModalAccent(modal: HTMLElement, platform: MusicPlatform) {
-    const [r, g, b] = PLATFORM_META[platform].accentRgb.split(",").map((v) => v.trim());
+    const hasOnline = activePlatformList().length > 0;
+    const rgbStr = hasOnline ? PLATFORM_META[platform].accentRgb : "118, 168, 151";
+    const [r, g, b] = rgbStr.split(",").map((v) => v.trim());
     if (r && g && b) {
       modal.style.setProperty("--hub-r", r);
       modal.style.setProperty("--hub-g", g);
       modal.style.setProperty("--hub-b", b);
     }
     const stage = modal.querySelector<HTMLElement>(".hub-stage");
-    if (stage) stage.dataset.deck = platform;
+    if (stage) stage.dataset.deck = hasOnline ? platform : "local";
   }
 
-  /** 首次打开构建持久化左栏（滑块与卡片不销毁重建，确保弹簧物理滑移 100% 丝滑） */
+  /** 首次打开或热插拔模组后构建持久化左栏（滑块与卡片不销毁重建，确保弹簧物理滑移 100% 丝滑） */
   function buildPersistentRail(modal: HTMLElement) {
     const rail = modal.querySelector<HTMLElement>(".hub-rail");
+    const body = modal.querySelector<HTMLElement>(".hub-body");
     if (!rail) return;
+    const list = activePlatformList();
+    body?.classList.toggle("is-pure-local", list.length === 0);
+    if (!list.length) {
+      rail.hidden = true;
+      rail.innerHTML = "";
+      return;
+    }
+    rail.hidden = false;
 
-    const notchesHtml = PLATFORM_ORDER.map(
+    const notchesHtml = list.map(
       (_, idx) => `<i class="hub-ruler-notch" data-notch-idx="${idx}" style="top:${39 + idx * RAIL_STEP_PX}px"></i>`,
     ).join("");
 
-    const cardsHtml = PLATFORM_ORDER.map((pid) => {
+    const cardsHtml = list.map((pid) => {
       const meta = PLATFORM_META[pid];
       return (
         `<button type="button" class="hub-deck-card" data-hub-platform="${pid}" style="--card-accent:${meta.accentRgb}">` +
@@ -406,7 +434,9 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
 
   /** 原地同步左栏滑块位置、惯性拉伸与各平台实时状态 */
   function syncRail(modal: HTMLElement, auth: MultiAuthState, span = 0) {
-    const selIdx = Math.max(0, PLATFORM_ORDER.indexOf(selectedPlatform));
+    const list = activePlatformList();
+    if (!list.length) return;
+    const selIdx = Math.max(0, list.indexOf(selectedPlatform));
     const slider = modal.querySelector<HTMLElement>(".hub-spring-slider");
     if (slider) {
       slider.style.setProperty("--rail-y", `${selIdx * RAIL_STEP_PX}px`);
@@ -572,7 +602,55 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
     const viewport = modal.querySelector<HTMLElement>(".hub-stage-viewport");
     if (!viewport) return;
 
-    const curIdx = Math.max(0, PLATFORM_ORDER.indexOf(selectedPlatform));
+    const list = activePlatformList();
+    if (!list.length) {
+      const modSt = getSourceModsState();
+      const canEnableBuiltin = Boolean(modSt.hasBundledMods && !modSt.builtinConsentAccepted);
+      viewport.innerHTML =
+        `<div class="hub-pane hub-pure-local-stage">` +
+        `<div class="hub-pure-ico" aria-hidden="true">⬡</div>` +
+        `<h3 class="hub-pure-title">当前处于纯净本地模式</h3>` +
+        `<p class="hub-pure-sub">${
+          canEnableBuiltin
+            ? "内置在线音源尚未确认启用。阅读并同意使用协议与免责声明后即可零重启启用，也可直接导入外部 .aureel-mod.zip 模组包。"
+            : "尚未启用在线音源模组。将 .aureel-mod.zip 拖入窗口，或在「设置 → 音源模组」导入模组包与订阅源即可解锁在线曲库。"
+        }</p>` +
+        `<div class="hub-pure-actions">` +
+        (canEnableBuiltin
+          ? `<button type="button" class="hub-btn is-primary" id="hub-pure-consent-btn">查看声明并启用内置音源</button>` +
+            `<button type="button" class="hub-btn" id="hub-pure-import-btn">导入外部模组</button>` +
+            `<button type="button" class="hub-btn" id="hub-pure-manage-btn">模组管理</button>`
+          : `<button type="button" class="hub-btn is-primary" id="hub-pure-import-btn">导入音源模组</button>` +
+            `<button type="button" class="hub-btn" id="hub-pure-manage-btn">打开模组管理</button>`) +
+        `</div>` +
+        `</div>`;
+      viewport.querySelector<HTMLButtonElement>("#hub-pure-consent-btn")?.addEventListener("click", () => {
+        openSourceDisclaimerModal({
+          mode: "consent",
+          onNotify: (msg) => callbacks.onNotify(msg),
+        });
+      });
+      viewport.querySelector<HTMLButtonElement>("#hub-pure-import-btn")?.addEventListener("click", () => {
+        void pickAndImportModFiles().then((res) => {
+          if (res.canceled) return;
+          if (res.installed.length) {
+            callbacks.onNotify(`已热加载：${res.installed.map((m) => m.shortName || m.name).join("、")}`);
+          } else if (res.errors.length) {
+            callbacks.onNotify(`导入失败：${res.errors[0].message}`);
+          }
+        });
+      });
+      viewport.querySelector<HTMLButtonElement>("#hub-pure-manage-btn")?.addEventListener("click", () => {
+        close();
+        callbacks.onOpenModsSettings?.();
+      });
+      return;
+    }
+
+    if (!list.includes(selectedPlatform)) {
+      selectedPlatform = list[0];
+    }
+    const curIdx = Math.max(0, list.indexOf(selectedPlatform));
     const prevIdx = opts.prevIdx ?? curIdx;
     const transition = opts.transition ?? "none";
 
@@ -748,7 +826,11 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       nextAuth.accounts[platform] = { connected: false };
       let fallbackPlat: MusicPlatform = nextAuth.primaryPlatform;
       if (wasPrimary) {
-        fallbackPlat = PLATFORM_ORDER.find((p) => p !== platform && nextAuth.accounts[p].connected) ?? "netease";
+        const enabledList = activePlatformList();
+        fallbackPlat =
+          enabledList.find((p) => p !== platform && nextAuth.accounts[p].connected) ??
+          enabledList[0] ??
+          "netease";
         nextAuth.primaryPlatform = fallbackPlat;
       }
       saveMultiAuth(nextAuth);
@@ -1486,8 +1568,10 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       return;
     }
     const auth = currentAuth();
-    selectedPlatform = initialPlatform ?? auth.primaryPlatform;
-    lastDeckIndex = Math.max(0, PLATFORM_ORDER.indexOf(selectedPlatform));
+    const enabledList = activePlatformList();
+    const desired = initialPlatform ?? auth.primaryPlatform;
+    selectedPlatform = enabledList.includes(desired) ? desired : (enabledList[0] ?? "netease");
+    lastDeckIndex = Math.max(0, enabledList.indexOf(selectedPlatform));
     authTabMode = "qr";
 
     const wrap = document.createElement("div");
@@ -1526,8 +1610,8 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
     window.addEventListener("keydown", onKeyDown, true);
     callbacks.onOpen?.();
     requestAnimationFrame(() => wrap.classList.add("is-open"));
-    // 后台校对 Spotify 本机持久化加密会话，自动同步连接态与会员等级
-    void spotifyLoginStatus().then((st) => {
+    // 后台校对 Spotify 本机持久化加密会话（仅 Spotify 模组已启用时发起请求）
+    if (isPlatformModEnabled("spotify")) void spotifyLoginStatus().then((st) => {
       if (!st.reachable) return;
       const cur = currentAuth();
       if (st.signedIn) {
@@ -1559,6 +1643,20 @@ export function createAccountHub(callbacks: AccountHubCallbacks): AccountHubCont
       }
     });
   }
+
+  // 音源模组热增删/启停时，若账号中心正打开则无缝重绘左栏与舞台
+  onSourceModsChange(() => {
+    if (!backdrop) return;
+    const modal = backdrop.querySelector<HTMLElement>(".hub-modal");
+    if (!modal) return;
+    const list = activePlatformList();
+    if (list.length && !list.includes(selectedPlatform)) {
+      selectedPlatform = list[0];
+    }
+    buildPersistentRail(modal);
+    lastRenderedPaneSig = "";
+    updateModal({ transition: "none", prevIdx: 0, span: 0 });
+  });
 
   return {
     get isOpen() {

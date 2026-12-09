@@ -295,8 +295,8 @@
 
     body.is-locked.lock-hover .dl-lock-pill {
       opacity: 1;
-      pointer-events: auto;
       transform: translate(-50%, 0) scale(1);
+      pointer-events: auto;
     }
 
     .dl-unlock-btn {
@@ -975,15 +975,21 @@
       api?.close();
     });
 
+    let lockStateInited = false;
     api?.onLockState((locked) => {
-      isLocked = Boolean(locked);
+      const next = Boolean(locked);
+      const changed = lockStateInited && next !== isLocked;
+      lockStateInited = true;
+      isLocked = next;
       document.body.classList.toggle("is-locked", isLocked);
       if (!isLocked) {
         document.body.classList.remove("lock-hover");
+        if (changed) showToast("已解锁 · 可拖动与调整");
       } else {
         endDrag();
         endResize();
         requestAnimationFrame(reportLockPill);
+        if (changed) showToast("已锁定 · 悬停或 Ctrl+Alt+E 解锁");
       }
     });
 

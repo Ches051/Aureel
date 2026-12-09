@@ -19,6 +19,7 @@ import {
   type Track,
   type UserPlaylist,
 } from "./player";
+import { isPlatformModEnabled } from "./source-mods";
 import {
   PLATFORM_META,
   fetchPlatformCollectionTracks,
@@ -1679,6 +1680,18 @@ export function createDiscoverHub(cb: DiscoverHubCallbacks): DiscoverHubControll
         tracks: [],
         loading: false,
       };
+    }
+    if (!isPlatformModEnabled(plat)) {
+      loadedOnce = false;
+      loadedPlatform = plat;
+      radars = [];
+      curated = [];
+      charts = [];
+      echoTracks = [];
+      myPlaylists = [];
+      renderStageTracks();
+      renderEchoTracks();
+      return;
     }
     if (!force && inFlightLoad) return inFlightLoad;
     if (loadedOnce && !force && !platformSwitched) return;

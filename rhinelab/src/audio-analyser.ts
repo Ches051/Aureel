@@ -1,5 +1,6 @@
-/** 音频分析：给播放条那颗 <audio> 挂 AnalyserNode，产出「低频能量 + 拍点脉冲」。 */
+/** 音频分析：给播放条那颗 <audio> / 双卡座挂 AnalyserNode + 声学 DSP 总线，产出「低频能量 + 拍点脉冲」。 */
 import { buildBeatMap, type BeatMap } from "./beat-map";
+import { buildAcousticDspGraph, DualDeckAudio, tickAcousticLoudness } from "./audio-dsp";
 
 export type BeatState = {
   ready: boolean;
@@ -111,7 +112,9 @@ let smoothClockWasPlaying = false;
  * - 切歌、暂停、拖拽 seek 或真实缓冲卡顿时立即硬同步/限幅，绝不漂移或越界；
  * - 自动补偿 Web Audio AudioContext 的扬声器/耳机输出缓冲延迟（outputLatency + baseLatency/2）。
  */
-export function getSmoothAudioTime(element: HTMLAudioElement): number {
+export function getSmoothAudioTime(
+  element: Pick<HTMLAudioElement, "currentTime" | "src" | "paused" | "ended" | "readyState" | "playbackRate">,
+): number {
   const raw = Number.isFinite(element.currentTime) ? element.currentTime : 0;
   const nowMs = performance.now();
   const src = element.src || "";
@@ -264,19 +267,24 @@ export function rampAudioFade(targetGain: number, durationSec: number): boolean 
   return true;
 }
 
-export function attachAnalyser(element: HTMLAudioElement): AudioContext | null {
+export function attachAnalyser(element: HTMLAudioElement | DualDeckAudio): AudioContext | null {
   if (context) return context;
   try {
     context = new AudioContext();
-    const source = context.createMediaElementSource(element);
     fadeGain = context.createGain();
     fadeGain.gain.value = 1;
     analyser = context.createAnalyser();
     analyser.fftSize = 1024; // 44.1k 采样下 ≈ 23ms 窗
     analyser.smoothingTimeConstant = 0.4;
-    source.connect(fadeGain);
-    fadeGain.connect(analyser);
-    analyser.connect(context.destination); // 不接回 destination = 彻底没声
+    if (element instanceof DualDeckAudio) {
+      const [deckA, deckB] = element.getRawDecks();
+      const sourceA = context.createMediaElementSource(deckA);
+      const sourceB = context.createMediaElementSource(deckB);
+      buildAcousticDspGraph(context, sourceA, sourceB, fadeGain, analyser, element);
+    } else {
+      const source = context.createMediaElementSource(element);
+      buildAcousticDspGraph(context, source, null, fadeGain, analyser);
+    }
     bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     state.ready = true;
     // 若挂接时歌曲未播放，立刻挂起 AudioContext 避免无声占用系统声卡流
@@ -303,6 +311,7 @@ export function tickBeat(nowMs: number, audioTime = 0) {
   const dt = lastAt ? Math.min(0.1, (nowMs - lastAt) / 1000) : 0.016;
   lastAt = nowMs;
   state.context = context.state;
+  tickAcousticLoudness(nowMs);
 
   analyser.getByteFrequencyData(bins);
   let sum = 0;

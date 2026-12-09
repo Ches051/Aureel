@@ -4212,17 +4212,47 @@ body:has(.queue-panel.open) :is(.brand, .archive-counter, .hover-label, .back-bu
   color: inherit;
   font: inherit;
   text-align: left;
+  transition: padding-left 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 悬停 6 点拖拽握把：轻柔浮现于行左侧，0ms 按住即拖，平时完全隐身零干扰 */
+.q-row-grip {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 16px;
+  height: 30px;
+  transform: translate(-3px, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(var(--theme-ink-rgb), 0.38);
+  opacity: 0;
+  cursor: grab;
+  z-index: 2;
+  transition: opacity 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+}
+.q-row-grip:hover {
+  color: rgba(var(--theme-ink-rgb), 0.82);
+}
+.q-row:hover .q-row-grip {
+  opacity: 1;
+  transform: translate(0, -50%);
 }
 /* 行 = 主按钮 + 悬停才出现的动作组；整行内缩 8px，hover 是一块圆角条而不是通栏色带 */
 .q-row {
   position: relative;
   margin: 2px 8px;
   border-radius: 8px;
+  user-select: none;
+  -webkit-user-select: none;
   contain: layout style paint;
   content-visibility: auto;
   contain-intrinsic-size: auto 50px;
 }
 .queue-list .q-row:hover { background: rgba(var(--theme-ink-rgb), 0.05); }
+.queue-list .q-row:hover .q-main {
+  padding-left: 22px;
+}
 /* 悬停方案 A：动作组平滑接替右侧时长列（同时折叠 Grid 第三列），4 颗等距按钮宽 108px + 右距 8px，预留 126px 留足 10px 干净安全间距 */
 .q-row:hover .q-main,
 .q-row:focus-within .q-main {
@@ -4306,6 +4336,189 @@ body:has(.queue-panel.open) :is(.brand, .archive-counter, .hover-label, .back-bu
 }
 .q-action.is-remove:hover .pb-glyph {
   transform: rotate(90deg);
+}
+
+/* ---- 侧边栏播放队列：长按 220ms 悬浮磨砂卡片 + 兄弟行纯 GPU FLIP 磁吸让位 ---- */
+body.is-queue-reordering,
+body.is-queue-reordering * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.q-row {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+
+.q-row.is-press-arming {
+  transform: scale(0.986);
+  background: rgba(var(--theme-ink-rgb), 0.065);
+}
+
+#queue-list.is-reordering .q-row {
+  content-visibility: visible;
+  transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+#queue-list.is-reordering .q-row:hover {
+  background: transparent;
+}
+
+#queue-list.is-reordering .q-row.current:hover {
+  background: rgba(var(--theme-ink-rgb), 0.07);
+}
+
+#queue-list.is-reordering .q-row .q-actions,
+#queue-list.is-reordering .q-row .q-row-grip {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+#queue-list.is-reordering .q-row:hover .q-main,
+#queue-list.is-reordering .q-row:focus-within .q-main {
+  padding-left: 10px;
+  padding-right: 10px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+}
+
+#queue-list.is-reordering .q-row:hover .q-time,
+#queue-list.is-reordering .q-row:focus-within .q-time {
+  display: block;
+}
+
+/* 原槽位温润磨砂虚线凹槽（随兄弟行让位实时滑入目标缝隙） */
+#queue-list.is-reordering .q-row.is-drag-slot {
+  background: rgba(var(--theme-ink-rgb), 0.035) !important;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.07);
+  border-radius: 10px;
+}
+
+#queue-list.is-reordering .q-row.is-drag-slot::before {
+  display: none;
+}
+
+#queue-list.is-reordering .q-row.is-drag-slot::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(var(--theme-ink-rgb), 0.22);
+  pointer-events: none;
+}
+
+[data-dark-surface="true"] #queue-list.is-reordering .q-row.is-drag-slot {
+  background: rgba(186, 216, 240, 0.045) !important;
+  box-shadow: inset 0 1px 6px rgba(0, 0, 0, 0.32);
+}
+
+[data-dark-surface="true"] #queue-list.is-reordering .q-row.is-drag-slot::after {
+  border-color: rgba(186, 216, 240, 0.24);
+}
+
+#queue-list.is-reordering .q-row.is-drag-slot > * {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* 悬浮磨砂玻璃拖拽卡片（跟手 1:1 + 轻微抬升 + 封面氛围微光 + 磁吸 190ms 落位） */
+.q-drag-ghost {
+  position: fixed;
+  z-index: 820;
+  border-radius: 10px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  color: var(--theme-ink);
+  background:
+    radial-gradient(120% 160% at 14% 50%, rgba(var(--row-accent-rgb, var(--theme-ink-rgb)), 0.14), transparent 64%),
+    var(--surface-popup-bg, rgba(248, 244, 238, 0.92));
+  border: 1px solid rgba(var(--theme-ink-rgb), 0.16);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center center;
+  will-change: transform, box-shadow;
+  transition:
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.q-drag-ghost.is-lifted {
+  border-color: rgba(var(--theme-ink-rgb), 0.24);
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.20),
+    0 6px 16px rgba(0, 0, 0, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-dark-surface="true"] .q-drag-ghost {
+  background:
+    radial-gradient(120% 160% at 14% 50%, rgba(var(--row-accent-rgb, 138, 208, 242), 0.18), transparent 64%),
+    rgba(16, 28, 42, 0.92);
+  border-color: rgba(186, 216, 240, 0.22);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(214, 232, 248, 0.14);
+}
+
+[data-dark-surface="true"] .q-drag-ghost.is-lifted {
+  border-color: rgba(186, 216, 240, 0.34);
+  box-shadow:
+    0 24px 52px rgba(0, 0, 0, 0.62),
+    0 8px 20px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(214, 232, 248, 0.22);
+}
+
+.q-drag-ghost.is-settling {
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 190ms ease;
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.q-drag-ghost .q-main {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 52px;
+  padding: 0 32px 0 10px;
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.q-drag-ghost .q-time {
+  display: block;
+}
+
+.q-drag-grip {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(var(--theme-ink-rgb), 0.44);
+  pointer-events: none;
+}
+
+[data-dark-surface="true"] .q-drag-grip {
+  color: rgba(214, 232, 248, 0.5);
 }
 
 /* 通用单曲行浮层菜单（右键菜单 + 自建歌单移出二选一气泡） */
@@ -4872,6 +5085,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   flex: none;
   font-size: 12px;
   font-weight: 560;
+  line-height: 1.2;
   letter-spacing: 0.04em;
   color: color-mix(in srgb, var(--plat-accent, #c79a63) 76%, var(--theme-ink));
 }
@@ -4879,6 +5093,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   flex: none;
   opacity: 0.32;
   font-size: 11px;
+  line-height: 1.2;
 }
 #login-button.has-avatar {
   display: inline-flex;
@@ -4897,6 +5112,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
 }
 #login-button .nav-name {
   min-width: 0;
+  line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4905,14 +5121,15 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   flex: none;
   box-sizing: border-box;
   height: 16px;
   margin-left: 1px;
-  padding: 0 5px;
+  padding: 0 5px 0.5px;
   border-radius: 4px;
   border: 1px solid transparent;
-  font-family: "Inter", "Segoe UI", system-ui, "MiSans", sans-serif;
+  font-family: "MiSans", "Segoe UI", system-ui, sans-serif;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -4920,6 +5137,7 @@ body.immersive-open.immersive-dark-canvas .edit-ctx-kbd {
   line-height: 1;
   white-space: nowrap;
   user-select: none;
+  transform: translateY(0.5px);
 }
 #login-button .nav-vip.is-vip,
 #login-button .nav-vip.is-svip {
@@ -5206,8 +5424,8 @@ body:has(#stage[data-mode="boot"]) .quick-edge {
   left: 50%;
   bottom: 18px;
   transform: translateX(-50%);
-  width: min(960px, 92vw);
-  padding: 12px 22px 10px;
+  width: min(1040px, 94vw);
+  padding: 12px 24px 10px;
   border-radius: 26px;
   /* 暖白渐变 + 顶部更透明：像一块顶部被光晕开的玻璃面板。
      各段颜色来自 --pb-* 变量，由 paintTheme 按主题进度逐帧插值，切主题不会闪 */
@@ -5426,16 +5644,16 @@ body:has(#player-bar:not(.empty):not(.compact):not(.is-hidden)) .archive-navigat
   align-items: center;
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
 }
 .pb-now {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
-  max-width: 310px;
+  max-width: 316px;
   flex: 0 1 auto;
   overflow: hidden;
   white-space: nowrap;
@@ -5495,15 +5713,13 @@ body:has(#player-bar:not(.empty):not(.compact):not(.is-hidden)) .archive-navigat
   min-width: 0;
   flex: 0 1 auto;
 }
-/* 收藏跟在歌名区右侧，和左侧一起承担“本首”的视觉重量 */
-/* 收藏跟在歌名行末尾：与标题同基线，不再卡在两行中间 */
-/* 收藏：命中区 30px、心形 20px，和右侧图标保持同一视觉重量（别再改小） */
+/* 收藏归位至右侧操作工具栏最左端，与其他功能图标统一 32×32 命中区与对齐节律 */
 .pb-like {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  margin-left: 2px;
+  margin-left: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5750,12 +5966,15 @@ html[data-dark-surface="true"] .pb-source-tag.is-concept-unlocked {
 .pb-comment-btn:has(.pb-comment-badge:not([hidden])) {
   margin-right: 9px;
 }
+.pb-sleep-btn:has(.pb-sleep-badge:not([hidden])) {
+  margin-right: 6px;
+}
 .pb-sleep-badge,
 .pb-comment-badge {
   position: absolute;
-  top: 0;
-  right: -4px;
-  padding: 1px 4px;
+  top: -2px;
+  right: -6px;
+  padding: 1.5px 4.5px;
   border-radius: 999px;
   background: #9b7247;
   color: #fff;
@@ -6117,7 +6336,8 @@ body.immersive-open.immersive-dark-canvas .pb-comment-badge {
   position: absolute;
   bottom: calc(100% + 28px);
   left: 50%;
-  transform: translateX(-50%) translateY(6px) scale(0.96);
+  transform: translate3d(-50%, 5px, 0);
+  will-change: opacity, transform;
   width: 42px;
   padding: 10px 0 11px;
   display: flex;
@@ -6157,7 +6377,7 @@ body.immersive-open.immersive-dark-canvas .pb-comment-badge {
 .pb-vol:has(:focus-visible) .pb-vol-pop {
   opacity: 1;
   pointer-events: auto;
-  transform: translateX(-50%) translateY(0) scale(1);
+  transform: translate3d(-50%, 0, 0);
 }
 .pb-vol-val {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -6213,7 +6433,7 @@ body.immersive-open.immersive-dark-canvas .pb-comment-badge {
 .pb-vol-thumb {
   position: absolute;
   left: 50%;
-  top: 0;
+  top: calc(4px + (1 - var(--vol-pos, 0.5)) * (100% - 8px));
   width: 11px;
   height: 11px;
   margin: 0;
@@ -6222,19 +6442,17 @@ body.immersive-open.immersive-dark-canvas .pb-comment-badge {
   box-shadow:
     0 2px 6px rgba(0, 0, 0, 0.24),
     0 0 0 2.5px rgba(255, 255, 255, 0.55);
-  transform: translate3d(-50%, 0, 0);
+  transform: translate3d(-50%, -50%, 0);
   transition:
     width 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
     height 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    margin-top 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 140ms ease;
 }
-/* 放大只改尺寸，绝不改 transform，避免圆点被位移 */
+/* 围绕几何圆心原地缩放，彻底消除 timeupdate 或悬停导致的跳动 */
 .pb-volume:hover .pb-vol-thumb,
 .pb-volume.dragging .pb-vol-thumb {
   width: 13px;
   height: 13px;
-  margin-top: -1px;
   box-shadow:
     0 3px 10px rgba(0, 0, 0, 0.30),
     0 0 0 4px rgba(155, 114, 71, 0.20);
@@ -6307,8 +6525,22 @@ body.no-player-bar .queue-panel {
     border-width 280ms ease;
 }
 #player-bar:not(.compact) .pb-extras > .pb-comment-btn,
+#player-bar:not(.compact) .pb-extras > .pb-acoustic-btn,
 #player-bar:not(.compact) .pb-extras > .pb-sleep-btn {
   overflow: visible;
+}
+#pb-sleep[hidden] {
+  display: none !important;
+}
+.qp-sleep-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.qp-sleep-grid .qp-imm-chip {
+  padding: 6px 2px;
+  font-size: 11px;
+  line-height: 1.2;
 }
 .pb-bottom {
   transition: margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1), gap 240ms ease;
@@ -8635,21 +8867,21 @@ body.imm-desktop-stage:has(.imm-overlay.is-light-surface) .desktop-win-controls 
   z-index: 230;
   -webkit-app-region: no-drag;
 }
-.desktop-resize-handle.is-n { top: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
-.desktop-resize-handle.is-s { bottom: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
-.desktop-resize-handle.is-w { left: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
-.desktop-resize-handle.is-e { right: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
-.desktop-resize-handle.is-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
-.desktop-resize-handle.is-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
-.desktop-resize-handle.is-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
-.desktop-resize-handle.is-se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.desktop-resize-handle.is-n { top: 0; left: 20px; right: 20px; height: 7px; cursor: ns-resize; }
+.desktop-resize-handle.is-s { bottom: 0; left: 20px; right: 20px; height: 7px; cursor: ns-resize; }
+.desktop-resize-handle.is-w { left: 0; top: 20px; bottom: 20px; width: 7px; cursor: ew-resize; }
+.desktop-resize-handle.is-e { right: 0; top: 20px; bottom: 20px; width: 7px; cursor: ew-resize; }
+.desktop-resize-handle.is-nw { top: 0; left: 0; width: 20px; height: 20px; cursor: nwse-resize; }
+.desktop-resize-handle.is-ne { top: 0; right: 0; width: 20px; height: 20px; cursor: nesw-resize; }
+.desktop-resize-handle.is-sw { bottom: 0; left: 0; width: 20px; height: 20px; cursor: nesw-resize; }
+.desktop-resize-handle.is-se { bottom: 0; right: 0; width: 20px; height: 20px; cursor: nwse-resize; }
 
 .desktop-drag-strip {
   position: fixed;
-  top: 5px;
-  left: 14px;
+  top: 7px;
+  left: 20px;
   right: 132px;
-  height: 32px;
+  height: 30px;
   z-index: 190;
   -webkit-app-region: drag;
   pointer-events: auto;
@@ -8665,7 +8897,7 @@ body.discover-hub-open :is(.brand, .system-nav, .system-footer, .powered, #archi
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
-body.is-desktop:is(.immersive-open, .discover-hub-open, .comments-gallery-open) .desktop-drag-strip,
+body.is-desktop:is(.immersive-open, .discover-hub-open, .comments-gallery-open, .local-hub-open) .desktop-drag-strip,
 body.is-desktop:has(.modal-backdrop:not([hidden])) .desktop-drag-strip,
 body.is-desktop:has(.hub-backdrop:not([hidden])) .desktop-drag-strip {
   height: 15px;
@@ -8686,7 +8918,7 @@ body.is-desktop:has(.hub-backdrop:not([hidden])) .desktop-drag-strip {
   gap: 2px;
   padding: 4px;
   border-radius: 999px;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: no-drag !important;
   background: linear-gradient(180deg, rgba(252, 249, 243, 0.78) 0%, rgba(240, 234, 224, 0.84) 100%);
   border: 1px solid rgba(255, 255, 255, 0.72);
   box-shadow: 0 8px 24px rgba(38, 28, 16, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.75);
@@ -8694,6 +8926,10 @@ body.is-desktop:has(.hub-backdrop:not([hidden])) .desktop-drag-strip {
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
   color: rgba(29, 26, 22, 0.78);
   transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1), background 240ms ease, border-color 240ms ease;
+}
+
+.desktop-win-controls * {
+  -webkit-app-region: no-drag !important;
 }
 
 .dw-btn {

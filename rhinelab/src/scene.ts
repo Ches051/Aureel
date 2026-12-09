@@ -23,6 +23,7 @@ import {
   buildHeroRealCassetteRig,
   buildMatrixRealCassetteParts,
   clearRealCassetteGltfCache,
+  clearRealCassetteGltfPromises,
   drawRealCassetteSticker,
   loadRealCassetteGltf,
   REAL_EMPTY_R,
@@ -133,6 +134,7 @@ export class ArchiveScene {
       this.assemblyTemplate.then(disposeThreeTree).catch(() => {});
       this.assemblyTemplate = undefined;
     }
+    clearRealCassetteGltfPromises();
     // 释放 2048×2048 阴影贴图与全部全屏 FBO / MSAA / AO / Bokeh 缓冲
     this.light.shadow.map?.dispose();
     this.light.shadow.map = null;

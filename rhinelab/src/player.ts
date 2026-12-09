@@ -1157,8 +1157,57 @@ export function isCreditLyricLine(text: string): boolean {
   return CREDIT_LINE_RE.test(text.trim());
 }
 
+export const LOCAL_TRACK_ID_BASE = 8_000_000_000;
+
+export function isLocalTrackId(id?: number | null): boolean {
+  return typeof id === "number" && Number.isFinite(id) && id >= LOCAL_TRACK_ID_BASE;
+}
+
+type LocalLyricsResolver = (id: number, meta?: LrcFetchMeta) => Promise<Lrc[]>;
+let localLyricsResolver: LocalLyricsResolver | null = null;
+
+export function registerLocalLyricsResolver(fn: LocalLyricsResolver | null) {
+  localLyricsResolver = fn;
+}
+
+/** 供本地无损曲库复用的统一歌词解析器（TTML / KRC / YRC / KLRC / LRC / 伴生译文分离） */
+export function parseLocalLyricText(
+  raw: string,
+  format = "lrc",
+  opts?: { title?: string; artist?: string; duration?: number },
+): Lrc[] {
+  const text = (raw || "").trim();
+  if (!text) return [];
+  const fmt = (format || "lrc").toLowerCase();
+  const sepOpts = { title: opts?.title, artist: opts?.artist };
+
+  if (fmt === "ttml" || text.includes("<tt") || text.includes("<p ")) {
+    const ttml = parseTtmlRaw(text);
+    if (ttml.length >= 1) return separateEmbeddedTranslations(ttml, false, sepOpts);
+  }
+  if (fmt === "krc") {
+    const krc = parseKugouKrcRaw(text);
+    if (krc.length >= 1) return separateEmbeddedTranslations(krc, false, sepOpts);
+  }
+  if (fmt === "yrc") {
+    const yrc = parseYrcRaw(text);
+    if (yrc.length >= 1) return separateEmbeddedTranslations(yrc, false, sepOpts);
+  }
+  const asYrc = parseYrcRaw(text);
+  if (asYrc.length >= 2) return separateEmbeddedTranslations(asYrc, false, sepOpts);
+  const asKrc = parseKugouKrcRaw(text);
+  if (asKrc.length >= 2) return separateEmbeddedTranslations(asKrc, false, sepOpts);
+  const asKlyric = parseKlyricRaw(text);
+  if (asKlyric.length >= 2) return separateEmbeddedTranslations(asKlyric, false, sepOpts);
+  const parsed = parseLrcOrPlain(text, opts?.duration);
+  return parsed.length ? separateEmbeddedTranslations(parsed, false, sepOpts) : [];
+}
+
 export async function fetchLyrics(id: number, meta?: LrcFetchMeta): Promise<Lrc[]> {
   try {
+    if (isLocalTrackId(id)) {
+      return localLyricsResolver ? await localLyricsResolver(id, meta) : [];
+    }
     if (!meta?.bypassManualOverride) {
       const manual = getManualLyricOverride(id);
       if (manual && manual.lines.length >= 2) {
@@ -2979,7 +3028,7 @@ function isReliableAlbumMatch(targetAlbumKey: string, candAlbum?: string): boole
 }
 
 /** 借鉴 Folia 分段时长倍率（用于跨源候选曲目身份评分；>15s 允许真实短歌/Phonk 参与时长精确比对） */
-function durationMatchMultiplier(targetSec: number, candSec: number): number {
+export function durationMatchMultiplier(targetSec: number, candSec: number): number {
   if (!(targetSec > 15 && candSec > 15)) return 0.92;
   const diff = Math.abs(targetSec - candSec);
   if (diff <= 2) return 1;
@@ -2989,7 +3038,145 @@ function durationMatchMultiplier(targetSec: number, candSec: number): number {
   return 0;
 }
 
-function isInstrumentalRawText(raw: string): boolean {
+export interface FoliaMatchTarget {
+  name: string;
+  artist?: string;
+  album?: string;
+  duration?: number;
+}
+
+export interface FoliaMatchCandidate {
+  name: string;
+  artist?: string;
+  album?: string;
+  duration?: number;
+}
+
+export interface FoliaMatchScoreResult {
+  score: number;
+  titleExact: boolean;
+  artOk: boolean;
+  albumOk: boolean;
+  durMult: number;
+  durDiffSec: number | null;
+  hasTargetArtist: boolean;
+  rejectedReason?: string;
+}
+
+const FOLIA_CAND_NOISE_VERSION_RE =
+  /(?:\bdj\b|\bremix\b|伴奏|纯音乐|instrumental|off\s*vocal|karaoke|翻唱|\bcover\b)/i;
+
+/**
+ * 统一 Folia 风格多维连续打分引擎（本地曲库与跨平台歌词同源）：
+ * 总分 = (标题分[46] + 歌手分[32] + 专辑分[22]) × 分段时长倍率；
+ * 无歌手裸文件需精确标题(46) + 精确时长≤2s(+24) 且由调用方校验与次优不同歌手分差 >=12 防重名歧义。
+ */
+export function scoreFoliaTrackCandidate(
+  target: FoliaMatchTarget,
+  cand: FoliaMatchCandidate,
+): FoliaMatchScoreResult {
+  const targetName = (target.name || "").trim();
+  const candName = (cand.name || "").trim();
+  const targetVerKey = normalizeMatchKeyPreserveVersion(targetName);
+  const targetKey = normalizeMatchKey(targetName);
+  const hVerKey = normalizeMatchKeyPreserveVersion(candName);
+  const hk = normalizeMatchKey(candName);
+
+  const rawTargetArt = (target.artist || "").trim();
+  const cleanTargetArt =
+    rawTargetArt && !/^(?:未知歌手|unknown\s*artist)$/i.test(rawTargetArt) ? rawTargetArt : "";
+  const targetArtists = extractLyricArtistCandidates(cleanTargetArt);
+  const artistKeys = targetArtists.map((a) => normalizeMatchKey(a)).filter(Boolean);
+  const hasTargetArtist = artistKeys.length > 0;
+
+  const rawTargetAlb = (target.album || "").trim();
+  const cleanTargetAlb = rawTargetAlb === "本地曲库" ? "" : rawTargetAlb;
+  const targetAlbumKey = normalizeAlbumMatchKey(cleanTargetAlb);
+
+  const reject = (reason: string): FoliaMatchScoreResult => ({
+    score: 0,
+    titleExact: false,
+    artOk: false,
+    albumOk: false,
+    durMult: 0,
+    durDiffSec: null,
+    hasTargetArtist,
+    rejectedReason: reason,
+  });
+
+  if (!targetKey || !hk) return reject("empty-title");
+
+  const coverTrack = hasCoverOrVersionMarker(targetName);
+  if (!coverTrack && hasCoverOrVersionMarker(candName) && FOLIA_CAND_NOISE_VERSION_RE.test(candName)) {
+    return reject("version-mismatch");
+  }
+
+  const titleExact = Boolean(targetVerKey && hVerKey === targetVerKey);
+  let titleScore = 0;
+  if (titleExact) {
+    titleScore = 46;
+  } else if (hk === targetKey) {
+    titleScore = 38;
+  } else if (
+    targetKey.length >= 2 &&
+    hk.length >= 2 &&
+    (hk.includes(targetKey) || targetKey.includes(hk)) &&
+    Math.min(hk.length, targetKey.length) / Math.max(hk.length, targetKey.length) >= 0.65
+  ) {
+    titleScore = 26;
+  } else {
+    return reject("title-mismatch");
+  }
+
+  const targetDur = target.duration && target.duration > 15 ? target.duration : 0;
+  const candDur = cand.duration && cand.duration > 15 ? cand.duration : 0;
+  const durDiffSec = targetDur > 15 && candDur > 15 ? Math.abs(targetDur - candDur) : null;
+  const durMult = durDiffSec !== null ? durationMatchMultiplier(targetDur, candDur) : 0.85;
+  if (durMult <= 0) return reject("duration-mismatch");
+
+  const candArtists = extractLyricArtistCandidates(cand.artist || "");
+  const candArtKeys = candArtists.map((a) => normalizeMatchKey(a)).filter(Boolean);
+  const candArtJoined = normalizeMatchKey(cand.artist || "");
+  const artOk =
+    hasTargetArtist &&
+    artistKeys.some(
+      (ak) =>
+        candArtKeys.some((ck) => ck === ak || (ck.length >= 2 && ak.length >= 2 && (ck.includes(ak) || ak.includes(ck)))) ||
+        Boolean(candArtJoined && ak.length >= 2 && (candArtJoined.includes(ak) || ak.includes(candArtJoined))),
+    );
+
+  const albumOk = Boolean(targetAlbumKey && isReliableAlbumMatch(targetAlbumKey, cand.album));
+
+  if (hasTargetArtist && coverTrack && !artOk) {
+    return reject("cover-artist-mismatch");
+  }
+
+  let rawScore = titleScore + (albumOk ? 22 : 0);
+  if (hasTargetArtist) {
+    rawScore += artOk ? 32 : 0;
+  } else if (titleExact && durDiffSec !== null && durDiffSec <= 2) {
+    // 无歌手裸文件：仅精确标题(46) + 精确时长≤2s(+24)=70，再经调用方多歌手分差校验放行
+    rawScore += 24;
+  }
+
+  const score = Math.round(rawScore * durMult * 10) / 10;
+  return {
+    score,
+    titleExact,
+    artOk,
+    albumOk,
+    durMult,
+    durDiffSec,
+    hasTargetArtist,
+  };
+}
+
+export function normalizeFoliaArtistKey(artist?: string): string {
+  const first = extractLyricArtistCandidates(artist || "")[0] || "";
+  return normalizeMatchKey(first);
+}
+
+export function isInstrumentalRawText(raw: string): boolean {
   const trimmed = (raw || "").trim();
   if (!trimmed) return false;
   const lines = trimmed

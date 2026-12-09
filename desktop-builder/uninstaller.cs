@@ -17,8 +17,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Aureel Uninstaller")]
 [assembly: AssemblyProduct("Aureel")]
 [assembly: AssemblyCompany("Aureel")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace AureelUninstaller {
   internal sealed class ThemePalette {
@@ -535,6 +535,9 @@ namespace AureelUninstaller {
       } catch {}
       try {
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Aureel", false);
+      } catch {}
+      try {
+        Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\AppUserModelId\com.aureel.music", false);
       } catch {}
 
       if (deleteUserData) {

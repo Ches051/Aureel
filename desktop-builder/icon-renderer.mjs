@@ -105,8 +105,8 @@ function sampleMonogramSdf(u, v, scale = 1.0, strokeBoost = 1.0) {
   return Math.min(dArch, dDot) * scale;
 }
 
-/** 渲染 Aureel 主应用图标（纯 2D 扁平深墨超椭圆 #111824 + 纯白流畅音拱 A 与声核圆点），4×4 超采样 */
-export function renderAureelIconPng(size) {
+/** 渲染 Aureel 主应用图标原始 RGBA 像素（纯 2D 扁平深墨超椭圆 #111824 + 纯白流畅音拱 A 与声核圆点），4×4 超采样 */
+export function renderAureelIconRgba(size) {
   const rgba = Buffer.alloc(size * size * 4);
   const ss = 4;
   const invSS = 1 / (ss * ss);
@@ -155,7 +155,57 @@ export function renderAureelIconPng(size) {
       }
     }
   }
-  return encodePngRgba(size, size, rgba);
+  return rgba;
+}
+
+/** 渲染 Aureel 主应用图标 PNG（4×4 超采样） */
+export function renderAureelIconPng(size) {
+  return encodePngRgba(size, size, renderAureelIconRgba(size));
+}
+
+/**
+ * 编码微软标准 Windows 32-bit BGRA BMP DIB 图标帧（40 字节 BITMAPINFOHEADER + 自底向上 BGRA XOR 图 + 1-bit DWORD 对齐 AND 掩码）。
+ * 16/24/32/48/64 尺寸使用经典 BMP DIB，128/256 使用 PNG，彻底兼容所有 Windows Shell / 桌面图标缓存与旧版渲染链路。
+ */
+export function encodeIcoBmpDib(size, rgba) {
+  const headerSize = 40;
+  const xorSize = size * size * 4;
+  const andRowStride = Math.ceil(size / 32) * 4;
+  const andSize = andRowStride * size;
+  const out = Buffer.alloc(headerSize + xorSize + andSize);
+
+  // BITMAPINFOHEADER (40 bytes)
+  out.writeUInt32LE(40, 0);                 // biSize
+  out.writeInt32LE(size, 4);                // biWidth
+  out.writeInt32LE(size * 2, 8);            // biHeight (XOR + AND)
+  out.writeUInt16LE(1, 12);                 // biPlanes
+  out.writeUInt16LE(32, 14);                // biBitCount (32-bit BGRA)
+  out.writeUInt32LE(0, 16);                 // biCompression (BI_RGB)
+  out.writeUInt32LE(xorSize + andSize, 20); // biSizeImage
+
+  // Bottom-up 32-bit BGRA XOR mask + 1-bit AND mask
+  const xorBase = headerSize;
+  const andBase = headerSize + xorSize;
+  for (let y = 0; y < size; y++) {
+    const srcRow = size - 1 - y;
+    const dstXorRow = xorBase + y * size * 4;
+    const dstAndRow = andBase + y * andRowStride;
+    for (let x = 0; x < size; x++) {
+      const sIdx = (srcRow * size + x) * 4;
+      const dIdx = dstXorRow + x * 4;
+      const a = rgba[sIdx + 3];
+      if (a > 0) {
+        out[dIdx] = rgba[sIdx + 2];     // B
+        out[dIdx + 1] = rgba[sIdx + 1]; // G
+        out[dIdx + 2] = rgba[sIdx];     // R
+        out[dIdx + 3] = a;              // A
+      }
+      if (a < 128) {
+        out[dstAndRow + (x >> 3)] |= 0x80 >>> (x & 7);
+      }
+    }
+  }
+  return out;
 }
 
 /** 渲染透明底高反差单色托盘小图标（darkTaskbar=true 输出纯白，false 输出纯深墨） */
@@ -189,8 +239,8 @@ export function renderTrayMonochromePng(size, darkTaskbar = true) {
   return encodePngRgba(size, size, rgba);
 }
 
-export function buildIco(pngBuffers, sizes) {
-  const count = pngBuffers.length;
+export function buildIco(frameBuffers, sizes) {
+  const count = frameBuffers.length;
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2);
@@ -200,7 +250,7 @@ export function buildIco(pngBuffers, sizes) {
   let offset = 6 + count * 16;
   for (let i = 0; i < count; i++) {
     const s = sizes[i];
-    const buf = pngBuffers[i];
+    const buf = frameBuffers[i];
     const entry = Buffer.alloc(16);
     entry[0] = s >= 256 ? 0 : s;
     entry[1] = s >= 256 ? 0 : s;
@@ -213,7 +263,16 @@ export function buildIco(pngBuffers, sizes) {
     entries.push(entry);
     offset += buf.length;
   }
-  return Buffer.concat([header, ...entries, ...pngBuffers]);
+  return Buffer.concat([header, ...entries, ...frameBuffers]);
+}
+
+/** 生成标准 Windows 混合 ICO（16/24/32/48/64 采用 32-bit BMP DIB，128/256 采用 PNG） */
+export function buildHybridAureelIco(sizes = [16, 24, 32, 48, 64, 128, 256]) {
+  const frames = sizes.map((s) => {
+    const rgba = renderAureelIconRgba(s);
+    return s <= 64 ? encodeIcoBmpDib(s, rgba) : encodePngRgba(s, s, rgba);
+  });
+  return buildIco(frames, sizes);
 }
 
 export function renderAureelFaviconSvg() {
