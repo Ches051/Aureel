@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { assetUrl } from "./asset-url";
 
 // Exact IEC 60094 metric constants matching blender/build_real_cassette.py (MM = 0.02)
 export const REAL_MM = 0.02;
@@ -32,9 +33,13 @@ export function loadRealCassetteGltf(url: string): Promise<GLTF> {
   return promise;
 }
 
-/** 仅清空 GLB 解析 Promise 缓存（不动 3D 矩阵仍在使用的共享贴图，供托盘深休眠安全释放） */
+/** 仅清空 GLB 解析 Promise 与特写专属塑料/AO 贴图缓存（不动 3D 矩阵仍在使用的共享贴图，供托盘深休眠安全释放） */
 export function clearRealCassetteGltfPromises(): void {
   cachedGltfPromises.clear();
+  sharedPlasticNormal = null;
+  sharedPlasticRoughness = null;
+  sharedCassetteAo = null;
+  cassetteAoPromise = null;
 }
 
 /** 释放 GLB 解析缓存（调用 disposeThreeTree 销毁源场景后必须移除缓存项，否则托盘恢复重挂载会拿到空场景） */
@@ -52,6 +57,35 @@ export function clearRealCassetteGltfCache(url?: string): void {
     sharedTapeRings.dispose();
     sharedTapeRings = null;
   }
+  if (sharedTapeRingsBump) {
+    sharedTapeRingsBump.dispose();
+    sharedTapeRingsBump = null;
+  }
+  if (sharedPaperNormal) {
+    sharedPaperNormal.dispose();
+    sharedPaperNormal = null;
+  }
+  if (sharedPaperRoughness) {
+    sharedPaperRoughness.dispose();
+    sharedPaperRoughness = null;
+  }
+  if (sharedWindowScale) {
+    sharedWindowScale.dispose();
+    sharedWindowScale = null;
+  }
+  if (sharedPlasticNormal) {
+    sharedPlasticNormal.dispose();
+    sharedPlasticNormal = null;
+  }
+  if (sharedPlasticRoughness) {
+    sharedPlasticRoughness.dispose();
+    sharedPlasticRoughness = null;
+  }
+  if (sharedCassetteAo) {
+    sharedCassetteAo.dispose();
+    sharedCassetteAo = null;
+  }
+  cassetteAoPromise = null;
 }
 
 /** Flip glTF top-left V (0=top, 1=bottom) to Three.js CanvasTexture V (1=top, 0=bottom). */
@@ -233,31 +267,165 @@ function getPaperBumpTexture(): THREE.CanvasTexture {
   return t;
 }
 
+let sharedPaperNormal: THREE.Texture | null = null;
+let sharedPaperRoughness: THREE.Texture | null = null;
+export function getScannedPaperMaps(): { normal: THREE.Texture; roughness: THREE.Texture } {
+  if (!sharedPaperNormal) {
+    const tex = new THREE.TextureLoader().load(assetUrl("assets/textures/cassette-pbr/paper_normal.jpg"));
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2.4, 1.1);
+    tex.anisotropy = 8;
+    sharedPaperNormal = tex;
+  }
+  if (!sharedPaperRoughness) {
+    const tex = new THREE.TextureLoader().load(assetUrl("assets/textures/cassette-pbr/paper_roughness.jpg"));
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2.4, 1.1);
+    tex.anisotropy = 8;
+    sharedPaperRoughness = tex;
+  }
+  return { normal: sharedPaperNormal, roughness: sharedPaperRoughness };
+}
+
+let sharedPlasticNormal: THREE.Texture | null = null;
+let sharedPlasticRoughness: THREE.Texture | null = null;
+/**
+ * Shared 1K seamless scanned bead-blasted / EDM spark-eroded polymer micro-grain maps
+ * (derived from real Plastic013A_2K scans; reused across player door bezel, elastomer rubber,
+ * and cassette frosted head-bridge / POM hubs with zero duplicate VRAM).
+ */
+export function getPlasticMicrograinMaps(renderer?: THREE.WebGLRenderer): {
+  normal: THREE.Texture;
+  roughness: THREE.Texture;
+} {
+  const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 8;
+  if (!sharedPlasticNormal) {
+    const tex = new THREE.TextureLoader().load(assetUrl("assets/textures/cassette-pbr/plastic_micrograin_normal.jpg"));
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3.8, 3.8);
+    tex.anisotropy = maxAniso;
+    sharedPlasticNormal = tex;
+  }
+  if (!sharedPlasticRoughness) {
+    const tex = new THREE.TextureLoader().load(assetUrl("assets/textures/cassette-pbr/plastic_micrograin_roughness.jpg"));
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3.8, 3.8);
+    tex.anisotropy = maxAniso;
+    sharedPlasticRoughness = tex;
+  }
+  return { normal: sharedPlasticNormal, roughness: sharedPlasticRoughness };
+}
+
+let sharedCassetteAo: THREE.Texture | null = null;
+let cassetteAoPromise: Promise<THREE.Texture | null> | null = null;
+/**
+ * Preload the 2K Blender Cycles ray-traced contact AO atlas baked onto real-cassette.glb UV1 (TEXCOORD_1):
+ * gives 6-tooth POM drive hubs, nylon guide rollers, screw bosses, internal rib cage & molded head bridge
+ * photoreal micro-crevice shading at zero runtime cost.
+ */
+export function preloadCassetteCyclesAoMap(renderer?: THREE.WebGLRenderer): Promise<THREE.Texture | null> {
+  if (sharedCassetteAo) return Promise.resolve(sharedCassetteAo);
+  if (cassetteAoPromise) return cassetteAoPromise;
+  const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 8;
+  cassetteAoPromise = new THREE.TextureLoader()
+    .loadAsync(assetUrl("assets/textures/cassette-pbr/cassette_cycles_ao_2k.png"))
+    .then((tex) => {
+      tex.flipY = false;
+      tex.channel = 1;
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      sharedCassetteAo = tex;
+      return tex;
+    })
+    .catch((err) => {
+      console.warn("[cassette] Cycles 2K AO map load skipped:", err);
+      return null;
+    })
+    .finally(() => {
+      cassetteAoPromise = null;
+    });
+  return cassetteAoPromise;
+}
+
 let sharedTapeRings: THREE.CanvasTexture | null = null;
 function getTapeRingsTexture(): THREE.CanvasTexture {
   if (sharedTapeRings) return sharedTapeRings;
+  // Anti-aliased polar-UV Type II espresso-ferrite wound tape map (smooth silky bands — ZERO Nyquist shimmer!)
   const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 64;
+  c.width = 1024;
+  c.height = 128;
   const ctx = c.getContext("2d")!;
-  for (let x = 0; x < 512; x += 1) {
-    const u = x / 511;
-    const micro = Math.sin(x * 1.45) * 0.5 + 0.5;
-    const band = Math.sin(x * 0.21 + 0.7) * 0.5 + 0.5;
-    const edgeShade = 0.78 + 0.22 * Math.sin(u * Math.PI);
-    const tone = (0.58 + micro * 0.24 + band * 0.18) * edgeShade;
-    const r = Math.round(44 * tone + 14);
-    const g = Math.round(28 * tone + 9);
-    const b = Math.round(20 * tone + 6);
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(x, 0, 1, 64);
+  const img = ctx.createImageData(c.width, c.height);
+  const d = img.data;
+  for (let y = 0; y < c.height; y += 1) {
+    const ang = (y / c.height) * Math.PI * 2;
+    const radialSheen = 0.5 + 0.5 * Math.cos(ang * 2 + 0.55);
+    for (let x = 0; x < c.width; x += 1) {
+      const u = x / (c.width - 1);
+      const fine = 0.5 + 0.5 * Math.sin(u * 92 + ang * 0.5);
+      const med = 0.5 + 0.5 * Math.sin(u * 38 + 0.9);
+      const bands = 0.5 + 0.5 * Math.sin(u * 14 + Math.sin(u * 5.2) * 1.1);
+      const edgeShade = 0.84 + 0.16 * Math.sin(u * Math.PI);
+      const lum = (0.48 * bands + 0.34 * med + 0.18 * fine) * edgeShade;
+      const idx = (y * c.width + x) * 4;
+      d[idx] = Math.min(255, Math.round((0.145 + lum * 0.195 + radialSheen * 0.044) * 255));
+      d[idx + 1] = Math.min(255, Math.round((0.090 + lum * 0.130 + radialSheen * 0.028) * 255));
+      d[idx + 2] = Math.min(255, Math.round((0.064 + lum * 0.092 + radialSheen * 0.020) * 255));
+      d[idx + 3] = 255;
+    }
   }
+  ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 16;
   sharedTapeRings = tex;
+  return tex;
+}
+
+let sharedTapeRingsBump: THREE.CanvasTexture | null = null;
+function getTapeRingsBumpTexture(): THREE.CanvasTexture {
+  if (sharedTapeRingsBump) return sharedTapeRingsBump;
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(c.width, c.height);
+  const d = img.data;
+  for (let y = 0; y < c.height; y += 1) {
+    const ang = (y / c.height) * Math.PI * 2;
+    for (let x = 0; x < c.width; x += 1) {
+      const u = x / (c.width - 1);
+      const fine = Math.sin(u * 92 + ang * 0.5) * 0.42;
+      const med = Math.sin(u * 38 + 0.9) * 0.34;
+      const v = Math.max(0, Math.min(255, Math.round((0.5 + fine * 0.34 + med * 0.24) * 255)));
+      const idx = (y * c.width + x) * 4;
+      d[idx] = v;
+      d[idx + 1] = v;
+      d[idx + 2] = v;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 16;
+  sharedTapeRingsBump = tex;
   return tex;
 }
 
@@ -395,13 +563,54 @@ export type HeroRealCassetteRig = {
   ribbonGeom: THREE.BufferGeometry;
   ribbonMesh: THREE.Mesh;
   applyTheme: (darkAmount: number) => void;
+  setFadeOpacity: (alpha: number) => void;
 };
+
+/**
+ * Physically-based Thick-Wall Injection-Molded Polycarbonate Optics (Beer-Lambert Edge Absorption + IOR 1.585 Fresnel):
+ * - Face-on: crystal transparent so wound tape, brushed screws & POM hubs stay razor sharp;
+ * - Grazing walls & beveled steps: optical path length thickens -> realistic edge tint absorption + crisp studio rim catchlight
+ *   (strictly theme-aware so Dark Mode obsidian crystal stays jet-deep and 1:1 matched with the 3D Matrix!).
+ */
+function injectCrystalFresnelRim(
+  mat: THREE.MeshPhysicalMaterial,
+  darkUniform: { value: number },
+  tag: "glossy" | "matte",
+): void {
+  const isMatte = tag === "matte";
+  mat.customProgramCacheKey = () => `aureel-crystal-shell-fresnel-v3-${tag}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDarkShell = darkUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uDarkShell;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `float ndv = clamp( abs( dot( geometryNormal, geometryViewDir ) ), 0.0, 1.0 );
+float cFres = pow( 1.0 - ndv, ${isMatte ? "2.1" : "2.4"} );
+float sharpRim = pow( 1.0 - ndv, ${isMatte ? "3.8" : "4.6"} );
+// Beer-Lambert thick polycarbonate wall absorption: grazing cut walls deepen naturally instead of looking like thin cellophane
+vec3 wallTint = mix( vec3( 0.72, 0.77, 0.83 ), vec3( 0.42, 0.50, 0.62 ), uDarkShell );
+outgoingLight *= mix( vec3( 1.0 ), wallTint, cFres * ${isMatte ? "0.42" : "0.52"} );
+diffuseColor.a = clamp( diffuseColor.a * ( mix( ${isMatte ? "0.84" : "0.74"}, ${isMatte ? "0.92" : "0.88"}, uDarkShell ) + cFres * mix( ${isMatte ? "0.95" : "1.32"}, ${isMatte ? "0.34" : "0.48"}, uDarkShell ) ), 0.0, 0.96 );
+vec3 rimCol = mix( vec3( 0.90, 0.94, 0.99 ), vec3( 0.34, 0.44, 0.56 ), uDarkShell );
+float rimAmp = mix( ${isMatte ? "0.14" : "0.26"}, ${isMatte ? "0.06" : "0.10"}, uDarkShell );
+outgoingLight += rimCol * sharpRim * rimAmp * diffuseColor.a;
+#include <opaque_fragment>`,
+      );
+  };
+}
 
 export function buildHeroRealCassetteRig(
   gltfScene: THREE.Group,
   cardSize: THREE.Vector3,
   cardCenter: THREE.Vector3,
   stickerTex: THREE.CanvasTexture,
+  steelEnvMap?: THREE.Texture | null,
+  cassetteAoMap?: THREE.Texture | null,
 ): HeroRealCassetteRig {
   const group = gltfScene;
   group.updateMatrixWorld(true);
@@ -411,66 +620,139 @@ export function buildHeroRealCassetteRig(
 
   const packLMeshes: THREE.Mesh[] = [];
   const packRMeshes: THREE.Mesh[] = [];
+  const envTex = steelEnvMap ?? undefined;
+  const aoTex = cassetteAoMap ?? sharedCassetteAo ?? undefined;
+  const microMaps = getPlasticMicrograinMaps();
+  const darkShellUniform = { value: 0 };
 
-  // 与矩阵外壳完全统一的明暗聚碳酸酯材质（亮色 #e5dfd4 / 暗色 #242a31，抽出零色差）
+  // Mirror-Polished Injection-Molded Polycarbonate Main Shell (Light: high-clarity cool smoked crystal /
+  // Dark: true deep jet-obsidian smoked crystal with controlled envMapIntensity + real Cycles UV2 crevice AO!)
   const glossyShellMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#e5dfd4"),
-    roughness: 0.12,
-    metalness: 0.03,
+    color: new THREE.Color("#aeb7c2"),
+    roughness: 0.038,
+    metalness: 0.015,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.27,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    ior: 1.56,
-    reflectivity: 0.95,
-    envMapIntensity: 1.50,
+    clearcoatRoughness: 0.020,
+    ior: 1.585,
+    reflectivity: 0.98,
+    aoMap: aoTex,
+    aoMapIntensity: 0.72,
+    envMap: envTex,
+    envMapIntensity: 1.48,
     depthWrite: false,
   });
   glossyShellMat.name = "Hero_Shell_Glossy";
+  injectCrystalFresnelRim(glossyShellMat, darkShellUniform, "glossy");
 
+  // EDM Spark-Eroded Micro-Textured Matte Polycarbonate (Trapezoidal Head Bridge, Front Bezel & Grip Details):
+  // Real scanned micro-grain normal + roughness + Cycles 2K AO creates authentic Sony/TDK frosted vs glossy contrast!
   const matteShellMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#ded7cb"),
-    roughness: 0.22,
-    metalness: 0.03,
+    color: new THREE.Color("#9ba4b0"),
+    normalMap: microMaps.normal,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughnessMap: microMaps.roughness,
+    roughness: 0.44,
+    metalness: 0.015,
     transparent: true,
-    opacity: 0.56,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.40,
+    opacity: 0.40,
+    clearcoat: 0.26,
+    clearcoatRoughness: 0.26,
+    sheen: 0.22,
+    sheenRoughness: 0.62,
+    sheenColor: new THREE.Color("#dce3ec"),
+    ior: 1.585,
+    aoMap: aoTex,
+    aoMapIntensity: 0.88,
+    envMap: envTex,
+    envMapIntensity: 1.10,
     depthWrite: false,
   });
   matteShellMat.name = "Hero_Shell_Matte";
+  injectCrystalFresnelRim(matteShellMat, darkShellUniform, "matte");
 
   const ribMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#c9c2b6"),
-    roughness: 0.36,
-    metalness: 0.04,
+    color: new THREE.Color("#68717d"),
+    normalMap: microMaps.normal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    roughness: 0.34,
+    metalness: 0.02,
+    clearcoat: 0.30,
+    clearcoatRoughness: 0.22,
     transparent: true,
-    opacity: 0.46,
-    envMapIntensity: 1.1,
+    opacity: 0.48,
+    aoMap: aoTex,
+    aoMapIntensity: 0.92,
+    envMap: envTex,
+    envMapIntensity: 0.82,
     depthWrite: false,
   });
 
   const lensMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color("#ffffff"),
-    roughness: 0.03,
+    roughness: 0.012,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.028,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
-    ior: 1.5,
-    envMapIntensity: 1.9,
+    clearcoatRoughness: 0.010,
+    ior: 1.492,
+    envMap: envTex,
+    envMapIntensity: 0.95,
     depthWrite: false,
   });
 
-  const heroGlossyLight = new THREE.Color("#ebe4d8");
-  const heroGlossyDark = new THREE.Color("#1d2b38");
-  const heroMatteLight = new THREE.Color("#e2d9cb");
-  const heroMatteDark = new THREE.Color("#16222d");
-  const heroRibLight = new THREE.Color("#cec5b7");
-  const heroRibDark = new THREE.Color("#223240");
+  const lightGlossyCol = new THREE.Color("#aeb7c2");
+  const darkGlossyCol = new THREE.Color("#090e15");
+  const lightMatteCol = new THREE.Color("#9ba4b0");
+  const darkMatteCol = new THREE.Color("#080c12");
+  const lightMatteSheen = new THREE.Color("#dce3ec");
+  const darkMatteSheen = new THREE.Color("#3a4554");
+  const lightRibCol = new THREE.Color("#68717d");
+  const darkRibCol = new THREE.Color("#060a0f");
+  const lightLensCol = new THREE.Color("#ffffff");
+  const darkLensCol = new THREE.Color("#141c26");
+
+  // Track internal non-shell materials with explicit Light -> Dark envMapIntensity curves
+  const envThemedMats: Array<{
+    mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+    lightEnv: number;
+    darkEnv: number;
+  }> = [];
   let lastHeroDarkAmount = -1;
+  let lastFadeAlpha = 1;
+  const fadeEntries: Array<{
+    mat: THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+    baseOpacity: number;
+    origTransparent: boolean;
+    origDepthWrite: boolean;
+  }> = [];
+  const seenFadeMats = new Set<THREE.Material>();
+  const trackFadeMat = (mat: THREE.Material) => {
+    if (seenFadeMats.has(mat)) return;
+    seenFadeMats.add(mat);
+    const m = mat as THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+    const origDepthWrite = m.depthWrite !== false;
+    // Lock transparent = true permanently (with strict renderOrder 30..45 & depthWrite=true at alpha>=0.992):
+    // eliminates runtime mat.transparent flips & mat.needsUpdate=true shader recompiles on Detail open & swap!
+    m.transparent = true;
+    fadeEntries.push({
+      mat: m,
+      baseOpacity: m.opacity ?? 1,
+      origTransparent: true,
+      origDepthWrite,
+    });
+  };
+  const syncFadeBase = (mat: THREE.Material, baseOpacity: number) => {
+    for (const e of fadeEntries) {
+      if (e.mat === mat) {
+        e.baseOpacity = baseOpacity;
+        e.mat.opacity = baseOpacity * lastFadeAlpha;
+        return;
+      }
+    }
+  };
 
   const rig: HeroRealCassetteRig = {
     group,
@@ -478,20 +760,56 @@ export function buildHeroRealCassetteRig(
     packRMeshes,
     ribbonGeom: new THREE.BufferGeometry(),
     ribbonMesh: new THREE.Mesh(),
+    // Exact 1:1 dark/light shell match with the 3D Matrix (prevents bright steelEnvMap from turning Dark obsidian white!)
     applyTheme(darkAmount: number) {
       const t = Math.max(0, Math.min(1, darkAmount));
       if (Math.abs(t - lastHeroDarkAmount) < 1e-4) return;
       lastHeroDarkAmount = t;
-      glossyShellMat.color.copy(heroGlossyLight).lerp(heroGlossyDark, t);
-      glossyShellMat.opacity = THREE.MathUtils.lerp(0.48, 0.50, t);
-      glossyShellMat.envMapIntensity = THREE.MathUtils.lerp(1.50, 1.95, t);
+      darkShellUniform.value = t;
 
-      matteShellMat.color.copy(heroMatteLight).lerp(heroMatteDark, t);
-      matteShellMat.opacity = THREE.MathUtils.lerp(0.56, 0.60, t);
-      matteShellMat.envMapIntensity = THREE.MathUtils.lerp(1.40, 1.75, t);
+      glossyShellMat.color.copy(lightGlossyCol).lerp(darkGlossyCol, t);
+      const gOp = THREE.MathUtils.lerp(0.27, 0.78, t);
+      glossyShellMat.opacity = gOp * lastFadeAlpha;
+      syncFadeBase(glossyShellMat, gOp);
+      glossyShellMat.envMapIntensity = THREE.MathUtils.lerp(1.48, 0.36, t);
+      glossyShellMat.clearcoat = THREE.MathUtils.lerp(1.0, 0.78, t);
+      glossyShellMat.aoMapIntensity = THREE.MathUtils.lerp(0.72, 0.48, t);
 
-      ribMat.color.copy(heroRibLight).lerp(heroRibDark, t);
-      ribMat.opacity = THREE.MathUtils.lerp(0.42, 0.56, t);
+      matteShellMat.color.copy(lightMatteCol).lerp(darkMatteCol, t);
+      const mOp = THREE.MathUtils.lerp(0.40, 0.88, t);
+      matteShellMat.opacity = mOp * lastFadeAlpha;
+      syncFadeBase(matteShellMat, mOp);
+      matteShellMat.envMapIntensity = THREE.MathUtils.lerp(1.10, 0.28, t);
+      matteShellMat.clearcoat = THREE.MathUtils.lerp(0.26, 0.20, t);
+      matteShellMat.sheenColor.copy(lightMatteSheen).lerp(darkMatteSheen, t);
+      matteShellMat.aoMapIntensity = THREE.MathUtils.lerp(0.88, 0.62, t);
+
+      ribMat.color.copy(lightRibCol).lerp(darkRibCol, t);
+      const rOp = THREE.MathUtils.lerp(0.48, 0.84, t);
+      ribMat.opacity = rOp * lastFadeAlpha;
+      syncFadeBase(ribMat, rOp);
+      ribMat.envMapIntensity = THREE.MathUtils.lerp(0.82, 0.20, t);
+
+      lensMat.color.copy(lightLensCol).lerp(darkLensCol, t);
+      const lOp = THREE.MathUtils.lerp(0.028, 0.022, t);
+      lensMat.opacity = lOp * lastFadeAlpha;
+      syncFadeBase(lensMat, lOp);
+      lensMat.envMapIntensity = THREE.MathUtils.lerp(0.95, 0.24, t);
+
+      for (const item of envThemedMats) {
+        item.mat.envMapIntensity = THREE.MathUtils.lerp(item.lightEnv, item.darkEnv, t);
+      }
+    },
+    setFadeOpacity(alpha: number) {
+      const a = THREE.MathUtils.clamp(alpha, 0, 1);
+      if (Math.abs(a - lastFadeAlpha) < 1e-3) return;
+      lastFadeAlpha = a;
+      const fading = a < 0.992;
+      for (const e of fadeEntries) {
+        e.mat.opacity = e.baseOpacity * a;
+        // Only toggle depthMask (0-cost GL state); NEVER flip mat.transparent or mat.needsUpdate at runtime!
+        e.mat.depthWrite = fading ? false : e.origDepthWrite;
+      }
     },
   };
 
@@ -502,6 +820,8 @@ export function buildHeroRealCassetteRig(
     metalness: 0.10,
     clearcoat: 0.42,
     clearcoatRoughness: 0.22,
+    envMap: envTex,
+    envMapIntensity: 0.9,
     side: THREE.DoubleSide,
   });
   rig.ribbonMesh = new THREE.Mesh(rig.ribbonGeom, ribbonMat);
@@ -510,21 +830,6 @@ export function buildHeroRealCassetteRig(
   rig.ribbonMesh.renderOrder = 36;
   rig.ribbonMesh.userData.keepMaterial = true;
   group.add(rig.ribbonMesh);
-
-  // Subtle laser-etched window gauge overlay on front viewing glass
-  const scalePlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(24.2 * REAL_MM, 14.4 * REAL_MM),
-    new THREE.MeshBasicMaterial({
-      map: getWindowScaleTexture(),
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    }),
-  );
-  scalePlane.position.set(0, REAL_HUB_Y, (4.3 - 0.52) * REAL_MM);
-  scalePlane.renderOrder = 46;
-  scalePlane.userData.keepMaterial = true;
-  group.add(scalePlane);
 
   group.traverse((obj) => {
     const name = obj.name || "";
@@ -538,6 +843,7 @@ export function buildHeroRealCassetteRig(
     if (!(obj instanceof THREE.Mesh)) return;
     obj.frustumCulled = false;
     obj.userData.keepMaterial = true;
+    obj.userData.excludeFromAO = true;
     obj.castShadow = false;
     obj.receiveShadow = false;
 
@@ -545,113 +851,187 @@ export function buildHeroRealCassetteRig(
       // Flip V so Three.js default CanvasTexture (flipY=true) maps upright!
       flipGeometryUvV(obj.geometry);
       obj.userData.surface = "Printed_Label";
-      obj.material = new THREE.MeshStandardMaterial({
+      const paperMaps = getScannedPaperMaps();
+      const labelMat = new THREE.MeshStandardMaterial({
         map: stickerTex,
+        normalMap: paperMaps.normal,
+        normalScale: new THREE.Vector2(0.18, 0.18),
+        roughnessMap: paperMaps.roughness,
         bumpMap: getPaperBumpTexture(),
-        bumpScale: 0.002,
-        roughness: 0.88,
+        bumpScale: 0.0006,
+        roughness: 0.84,
         metalness: 0.0,
-        envMapIntensity: 0.55,
+        envMap: envTex,
+        envMapIntensity: 0.78,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       });
-      obj.renderOrder = 38;
+      obj.material = labelMat;
+      envThemedMats.push({ mat: labelMat, lightEnv: 0.78, darkEnv: 0.42 });
+      obj.renderOrder = 39;
     } else if (name.startsWith("Tape_Pack_") && name.endsWith("_Face")) {
       if (name.startsWith("Tape_Pack_L")) packLMeshes.push(obj);
       else packRMeshes.push(obj);
-      obj.material = new THREE.MeshPhysicalMaterial({
+      const tapeMat = new THREE.MeshPhysicalMaterial({
         map: getTapeRingsTexture(),
-        color: 0xffffff,
-        roughness: 0.54,
-        metalness: 0.08,
-        clearcoat: 0.18,
-        clearcoatRoughness: 0.34,
+        bumpMap: getTapeRingsBumpTexture(),
+        bumpScale: 0.0010,
+        color: 0xcfa88d,
+        roughness: 0.36,
+        metalness: 0.12,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.22,
+        envMap: envTex,
         envMapIntensity: 1.0,
       });
+      obj.material = tapeMat;
+      envThemedMats.push({ mat: tapeMat, lightEnv: 1.0, darkEnv: 0.68 });
       obj.renderOrder = 35;
     } else if (name.startsWith("Tape_Pack_") && name.endsWith("_Edge")) {
       if (name.startsWith("Tape_Pack_L")) packLMeshes.push(obj);
       else packRMeshes.push(obj);
       obj.material = new THREE.MeshPhysicalMaterial({
-        color: 0x20130d,
-        roughness: 0.28,
-        metalness: 0.12,
+        color: 0x261811,
+        roughness: 0.26,
+        metalness: 0.14,
         clearcoat: 0.45,
-        clearcoatRoughness: 0.22,
+        clearcoatRoughness: 0.20,
+        envMap: envTex,
+        envMapIntensity: 0.92,
       });
       obj.renderOrder = 35;
+    } else if (name === "Window_Lens_Back") {
+      obj.material = lensMat;
+      obj.renderOrder = 31;
     } else if (name.startsWith("Window_Lens_")) {
       obj.material = lensMat;
       obj.renderOrder = 45;
+    } else if (name === "Head_Bridge_Back") {
+      obj.material = matteShellMat;
+      obj.renderOrder = 30;
     } else if (
       name === "Shell_Front_Bezel" ||
       name.startsWith("Head_Bridge_") ||
       name === "Shell_Grip_Details"
     ) {
       obj.material = matteShellMat;
-      obj.renderOrder = 43;
+      obj.renderOrder = 44;
+    } else if (
+      name.startsWith("Shell_Back") ||
+      name === "Shell_Wall_Back" ||
+      name === "Spindle_Collar_Back"
+    ) {
+      obj.material = glossyShellMat;
+      obj.renderOrder = 30;
     } else if (
       name.startsWith("Shell_Front_Base") ||
-      name.startsWith("Shell_Back") ||
       name.startsWith("Shell_Wall_") ||
       name.startsWith("Spindle_Collar_")
     ) {
       obj.material = glossyShellMat;
-      obj.renderOrder = 42;
+      obj.renderOrder = 43;
     } else if (name === "Internal_Rib_Cage") {
       obj.material = ribMat;
       obj.renderOrder = 33;
     } else if (name === "Shell_Parting_Seam") {
       obj.material = new THREE.MeshStandardMaterial({
-        color: 0x101215,
+        color: 0x14181e,
         roughness: 0.55,
         metalness: 0.15,
       });
       obj.renderOrder = 34;
-    } else if (name.startsWith("Slip_Sheet_")) {
+    } else if (name === "Slip_Sheet_Back") {
       obj.material = new THREE.MeshPhysicalMaterial({
-        color: 0x181a1e,
-        roughness: 0.48,
-        metalness: 0.06,
+        color: 0x15181e,
+        normalMap: microMaps.normal,
+        normalScale: new THREE.Vector2(0.10, 0.10),
+        roughness: 0.36,
+        metalness: 0.18,
+        sheen: 0.34,
+        sheenRoughness: 0.48,
+        sheenColor: new THREE.Color("#3b4350"),
         transparent: true,
-        opacity: 0.30,
+        opacity: 0.24,
+        envMap: envTex,
+        envMapIntensity: 0.55,
         depthWrite: false,
       });
-      obj.renderOrder = 34;
+      obj.renderOrder = 32;
+    } else if (name.startsWith("Slip_Sheet_")) {
+      obj.material = new THREE.MeshPhysicalMaterial({
+        color: 0x171b22,
+        normalMap: microMaps.normal,
+        normalScale: new THREE.Vector2(0.10, 0.10),
+        roughness: 0.36,
+        metalness: 0.18,
+        sheen: 0.32,
+        sheenRoughness: 0.48,
+        sheenColor: new THREE.Color("#3b4350"),
+        transparent: true,
+        opacity: 0.18,
+        envMap: envTex,
+        envMapIntensity: 0.52,
+        depthWrite: false,
+      });
+      obj.renderOrder = 38;
     } else if (name === "Copper_Leaf_Spring") {
-      obj.material = new THREE.MeshStandardMaterial({
+      const m = new THREE.MeshStandardMaterial({
         color: 0xd9924c,
         roughness: 0.20,
         metalness: 0.96,
-        envMapIntensity: 1.9,
+        aoMap: obj.geometry.getAttribute("uv1") ? aoTex : undefined,
+        aoMapIntensity: 0.75,
+        envMap: envTex,
+        envMapIntensity: 1.25,
       });
+      obj.material = m;
+      envThemedMats.push({ mat: m, lightEnv: 1.25, darkEnv: 0.95 });
       obj.renderOrder = 35;
     } else if (name === "Head_Bay_Shield") {
-      obj.material = new THREE.MeshStandardMaterial({
+      const m = new THREE.MeshStandardMaterial({
         color: 0x9aa2ac,
-        roughness: 0.26,
+        roughness: 0.24,
         metalness: 0.94,
-        envMapIntensity: 1.75,
+        aoMap: obj.geometry.getAttribute("uv1") ? aoTex : undefined,
+        aoMapIntensity: 0.80,
+        envMap: envTex,
+        envMapIntensity: 1.15,
       });
+      obj.material = m;
+      envThemedMats.push({ mat: m, lightEnv: 1.15, darkEnv: 0.72 });
       obj.renderOrder = 35;
     } else if (name === "Screws_Steel" || name.endsWith("_Pin")) {
-      obj.material = new THREE.MeshStandardMaterial({
-        color: 0xd5d9df,
-        roughness: 0.18,
-        metalness: 0.96,
-        envMapIntensity: 1.95,
+      const m = new THREE.MeshStandardMaterial({
+        color: 0x9aa2ad,
+        roughness: 0.22,
+        metalness: 0.94,
+        envMap: envTex,
+        envMapIntensity: 1.05,
       });
-      obj.renderOrder = 39;
+      obj.material = m;
+      envThemedMats.push({ mat: m, lightEnv: 1.05, darkEnv: 0.85 });
+      obj.renderOrder = 40;
     } else if (name === "Screws_CrossSlot") {
       obj.material = new THREE.MeshStandardMaterial({
-        color: 0x101215,
-        roughness: 0.78,
-        metalness: 0.3,
+        color: 0x0e1014,
+        roughness: 0.80,
+        metalness: 0.25,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
-      obj.renderOrder = 40;
+      obj.renderOrder = 41;
     } else if (name === "Felt_Pressure_Pad") {
-      obj.material = new THREE.MeshStandardMaterial({
-        color: 0x2a2725,
-        roughness: 0.98,
+      obj.material = new THREE.MeshPhysicalMaterial({
+        color: 0x262321,
+        roughness: 0.96,
         metalness: 0.0,
+        sheen: 0.56,
+        sheenRoughness: 0.86,
+        sheenColor: new THREE.Color("#4e4842"),
+        aoMap: obj.geometry.getAttribute("uv1") ? aoTex : undefined,
+        aoMapIntensity: 0.90,
       });
       obj.renderOrder = 35;
     } else if (
@@ -660,22 +1040,60 @@ export function buildHeroRealCassetteRig(
       name.endsWith("_Collar") ||
       name.startsWith("Guide_Roller_")
     ) {
-      obj.material = new THREE.MeshStandardMaterial({
-        color: 0xf4f0e6,
-        roughness: 0.30,
-        metalness: 0.02,
-        envMapIntensity: 0.95,
+      // Authentic Injection-Molded Satin POM (Acetal) Engineering Polymer + 2K Cycles Ray-Traced Tooth/Flange AO!
+      const hasUv1 = Boolean(obj.geometry.getAttribute("uv1"));
+      const m = new THREE.MeshPhysicalMaterial({
+        color: 0xebe6dc,
+        normalMap: microMaps.normal,
+        normalScale: new THREE.Vector2(0.08, 0.08),
+        roughnessMap: microMaps.roughness,
+        roughness: 0.44,
+        metalness: 0.0,
+        clearcoat: 0.34,
+        clearcoatRoughness: 0.24,
+        sheen: 0.18,
+        sheenRoughness: 0.52,
+        sheenColor: new THREE.Color("#faf6ee"),
+        ior: 1.48,
+        aoMap: hasUv1 ? aoTex : undefined,
+        aoMapIntensity: 1.05,
+        envMap: envTex,
+        envMapIntensity: 0.78,
       });
+      obj.material = m;
+      envThemedMats.push({ mat: m, lightEnv: 0.78, darkEnv: 0.54 });
       obj.renderOrder = 36;
     } else if (name.endsWith("_Clip")) {
-      obj.material = new THREE.MeshStandardMaterial({
+      // High-Density Molded Terracotta-Orange POM Leader Clamp Clip + Cycles Contact AO
+      const hasUv1 = Boolean(obj.geometry.getAttribute("uv1"));
+      const m = new THREE.MeshPhysicalMaterial({
         color: 0xc9522a,
+        normalMap: microMaps.normal,
+        normalScale: new THREE.Vector2(0.08, 0.08),
         roughness: 0.36,
-        metalness: 0.04,
+        metalness: 0.02,
+        clearcoat: 0.42,
+        clearcoatRoughness: 0.22,
+        sheen: 0.14,
+        sheenRoughness: 0.50,
+        sheenColor: new THREE.Color("#f08a62"),
+        ior: 1.48,
+        aoMap: hasUv1 ? aoTex : undefined,
+        aoMapIntensity: 0.95,
+        envMap: envTex,
+        envMapIntensity: 0.68,
       });
+      obj.material = m;
+      envThemedMats.push({ mat: m, lightEnv: 0.68, darkEnv: 0.46 });
       obj.renderOrder = 37;
     }
+    if (Array.isArray(obj.material)) {
+      for (const m of obj.material) trackFadeMat(m);
+    } else if (obj.material) {
+      trackFadeMat(obj.material);
+    }
   });
+  trackFadeMat(ribbonMat);
 
   return rig;
 }
@@ -864,6 +1282,234 @@ export function drawRealCassetteSticker(
   // Tactile die-cut cream rim framing the rounded viewing window cutout
   ctx.strokeStyle = "rgba(242, 237, 227, 0.78)";
   ctx.lineWidth = Math.max(1.2, 3 * s);
+  ctx.beginPath();
+  ctx.roundRect(152 * sx, 214 * sy, 896 * sx, 246 * sy, 62 * s);
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------------------
+// Cycles Archival Cotton-Paper Editorial Label Renderer (Strictly for Hero Detail Deck!)
+// Faithful 1:1 match to our Blender Cycles hero render (01_hero_three_quarter.png),
+// dynamically personalized with each track's title, artist & cover-derived archival top ribbon!
+// Leaves 3D matrix drawRealCassetteSticker 100% untouched.
+// ---------------------------------------------------------------------------
+let coverSampleCanvas: HTMLCanvasElement | null = null;
+
+function extractArchivalAccentHex(cover: HTMLImageElement | null): string {
+  const fallback = "#ca9871"; // Cycles signature warm champagne-copper foil
+  if (!cover || cover.naturalWidth <= 0) return fallback;
+  try {
+    if (!coverSampleCanvas) {
+      coverSampleCanvas = document.createElement("canvas");
+      coverSampleCanvas.width = 16;
+      coverSampleCanvas.height = 16;
+    }
+    const sc = coverSampleCanvas.getContext("2d", { willReadFrequently: true });
+    if (!sc) return fallback;
+    sc.drawImage(cover, 0, 0, 16, 16);
+    const data = sc.getImageData(0, 0, 16, 16).data;
+
+    let bestScore = -1;
+    let bestH = 26 / 360;
+    let bestS = 0.44;
+    const tmp = new THREE.Color();
+    const hsl = { h: 0, s: 0, l: 0 };
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i] / 255;
+      const g = data[i + 1] / 255;
+      const b = data[i + 2] / 255;
+      tmp.setRGB(r, g, b, THREE.SRGBColorSpace);
+      tmp.getHSL(hsl);
+      const midL = 1 - Math.abs(hsl.l - 0.50) * 1.8;
+      const score = hsl.s * Math.max(0.15, midL);
+      if (score > bestScore) {
+        bestScore = score;
+        bestH = hsl.h;
+        bestS = hsl.s;
+      }
+    }
+    if (bestScore < 0.14) return fallback;
+    // Harmonize into authentic archival Pantone print foil (refined, never neon!)
+    const clampedS = THREE.MathUtils.clamp(bestS * 0.68, 0.30, 0.54);
+    const clampedL = 0.60;
+    tmp.setHSL(bestH, clampedS, clampedL);
+    return `#${tmp.getHexString()}`;
+  } catch {
+    return fallback;
+  }
+}
+
+export function drawHeroCyclesCassetteSticker(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  cover: HTMLImageElement | null,
+  title: string,
+  artist: string,
+): void {
+  const sx = W / 1200;
+  const sy = H / 526;
+  const s = Math.min(sx, sy);
+
+  // 1. Bright crisp warm archival Japanese cotton-paper base (#f8f5ef -> luminous Cycles ivory!)
+  ctx.fillStyle = "#f8f5ef";
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle deterministic cotton paper fiber micro-texture
+  ctx.fillStyle = "rgba(92, 82, 68, 0.024)";
+  for (let i = 0; i < 900; i += 1) {
+    const px = ((i * 197 + 31) % 1200) * sx;
+    const py = ((i * 89 + 17) % 526) * sy;
+    ctx.fillRect(px, py, ((i % 3) + 1) * sx, 1.1 * sy);
+  }
+
+  // 2. Top chamfered archival accent ribbon (cover-derived refined foil, copper fallback!)
+  const ribbonColor = extractArchivalAccentHex(cover);
+  const ribTop = 10 * sy;
+  const ribH = 38 * sy;
+  const ribGrad = ctx.createLinearGradient(0, ribTop, W, ribTop);
+  ribGrad.addColorStop(0.0, ribbonColor);
+  ribGrad.addColorStop(1.0, ribbonColor);
+  ctx.fillStyle = ribGrad;
+  ctx.fillRect(16 * sx, ribTop, W - 32 * sx, ribH);
+
+  // Fine dark architectural divider right below top ribbon
+  ctx.strokeStyle = "rgba(42, 46, 52, 0.42)";
+  ctx.lineWidth = Math.max(1.2, 1.8 * s);
+  ctx.beginPath();
+  ctx.moveTo(26 * sx, ribTop + ribH + 2 * sy);
+  ctx.lineTo(W - 26 * sx, ribTop + ribH + 2 * sy);
+  ctx.stroke();
+
+  // 3. Top-left dark charcoal Side-A square emblem
+  const badgeX = 68 * sx;
+  const badgeY = 66 * sy;
+  const badgeS = 54 * s;
+  ctx.fillStyle = "#3e4249";
+  ctx.beginPath();
+  ctx.roundRect(badgeX, badgeY, badgeS, badgeS, 4 * s);
+  ctx.fill();
+
+  ctx.fillStyle = "#f4f1ea";
+  ctx.font = `700 ${Math.round(33 * s)}px "MiSans", "Segoe UI", system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("A", badgeX + badgeS * 0.5, badgeY + badgeS * 0.52);
+
+  ctx.fillStyle = "#918c83";
+  ctx.font = `600 ${Math.round(10 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("SIDE A", badgeX + badgeS * 0.5, badgeY + badgeS + 14 * sy);
+
+  // 4. Editorial Track Title & Artist on fine archival ruled lines (x = 148..1128)
+  const textL = 148 * sx;
+  const textR = 1128 * sx;
+
+  // Upper right technical spec ("TYPE II · CHROME 60")
+  ctx.textAlign = "right";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#8a857c";
+  ctx.font = `600 ${Math.round(13 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("TYPE II  ·  CHROME 60", textR, 102 * sy);
+
+  // Song Title (crisp dark charcoal editorial typography)
+  ctx.textAlign = "left";
+  const maxTitleW = 730 * sx;
+  let titlePx = Math.round(31 * s);
+  ctx.fillStyle = "#262a31";
+  ctx.font = `600 ${titlePx}px "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif`;
+  const cleanTitle = (title || "AUREEL · ARCHIVE").trim();
+  while (titlePx > Math.round(20 * s) && ctx.measureText(cleanTitle).width > maxTitleW) {
+    titlePx -= 1;
+    ctx.font = `600 ${titlePx}px "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif`;
+  }
+  ctx.fillText(fitText(ctx, cleanTitle, maxTitleW), textL, 102 * sy);
+
+  // Primary ruled line
+  ctx.strokeStyle = "rgba(44, 48, 54, 0.28)";
+  ctx.lineWidth = Math.max(1, 1.3 * s);
+  ctx.beginPath();
+  ctx.moveTo(textL, 117 * sy);
+  ctx.lineTo(textR, 117 * sy);
+  ctx.stroke();
+
+  // Artist subtitle + subtle archive tag on right
+  if (artist) {
+    ctx.fillStyle = "#4d525b";
+    ctx.font = `500 ${Math.round(19 * s)}px "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(fitText(ctx, artist.trim(), 740 * sx), textL, 146 * sy);
+  } else {
+    ctx.fillStyle = "#8a857c";
+    ctx.font = `500 ${Math.round(14 * s)}px ui-monospace, Consolas, monospace`;
+    ctx.fillText("AUREEL  ·  MAGNETIC  ARCHIVE", textL, 146 * sy);
+  }
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#9d988f";
+  ctx.font = `600 ${Math.round(11 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("IEC 60094", textR, 146 * sy);
+
+  // Secondary & tertiary fine ruled lines
+  ctx.strokeStyle = "rgba(44, 48, 54, 0.14)";
+  ctx.lineWidth = Math.max(0.9, 1.1 * s);
+  ctx.beginPath();
+  ctx.moveTo(textL, 160 * sy);
+  ctx.lineTo(textR, 160 * sy);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(44, 48, 54, 0.08)";
+  ctx.beginPath();
+  ctx.moveTo(textL, 188 * sy);
+  ctx.lineTo(textR, 188 * sy);
+  ctx.stroke();
+
+  // 5. Left wing technical markings beside viewing window
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const leftWingX = 76 * sx;
+  ctx.fillStyle = "#6c7078";
+  ctx.font = `600 ${Math.round(14 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("TYPE II", leftWingX, 278 * sy);
+  ctx.fillStyle = "#99948b";
+  ctx.font = `500 ${Math.round(10 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("HIGH BIAS", leftWingX, 300 * sy);
+  ctx.fillText("70µs", leftWingX, 316 * sy);
+
+  ctx.strokeStyle = "rgba(80, 84, 92, 0.24)";
+  ctx.lineWidth = Math.max(1, 1.2 * s);
+  for (let i = 0; i < 5; i += 1) {
+    const ty = (346 + i * 16) * sy;
+    const half = (i % 2 === 0 ? 18 : 10) * sx;
+    ctx.beginPath();
+    ctx.moveTo(leftWingX - half, ty);
+    ctx.lineTo(leftWingX + half, ty);
+    ctx.stroke();
+  }
+
+  // 6. Right wing "60 / MIN / NR □ IN" markings (iconic Cycles composition!)
+  const rightWingX = 1124 * sx;
+  ctx.fillStyle = "#4d5159";
+  ctx.font = `700 ${Math.round(34 * s)}px "MiSans", "Segoe UI", system-ui, sans-serif`;
+  ctx.fillText("60", rightWingX, 292 * sy);
+  ctx.fillStyle = "#8a857c";
+  ctx.font = `600 ${Math.round(11 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("MIN", rightWingX, 322 * sy);
+  ctx.fillText("NR  □  IN", rightWingX, 360 * sy);
+  ctx.fillStyle = "#9e9990";
+  ctx.font = `500 ${Math.round(10 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText("70µs EQ", rightWingX, 388 * sy);
+
+  // 7. Bottom archival micro-print strip below viewing window
+  ctx.fillStyle = "#8a857c";
+  ctx.font = `600 ${Math.round(11 * s)}px ui-monospace, Consolas, monospace`;
+  ctx.fillText(
+    "HIGH RESOLUTION COMPACT CASSETTE   ·   AUREEL MAGNETIC ARCHIVE   ·   STEREO",
+    W * 0.5,
+    492 * sy,
+  );
+
+  // 8. Delicate die-cut rim around the rounded viewing window cutout
+  ctx.strokeStyle = "rgba(42, 46, 52, 0.16)";
+  ctx.lineWidth = Math.max(1.2, 2.0 * s);
   ctx.beginPath();
   ctx.roundRect(152 * sx, 214 * sy, 896 * sx, 246 * sy, 62 * s);
   ctx.stroke();

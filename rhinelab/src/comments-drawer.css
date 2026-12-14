@@ -1096,6 +1096,61 @@ body.immersive-open.immersive-dark-canvas .eg-plat-dot[data-plat="spotify"] { ba
   color: var(--eg-crimson);
   border-color: rgba(244, 63, 94, 0.30);
 }
+.eg-del-btn.is-confirm {
+  background: rgba(244, 63, 94, 0.88);
+  color: #ffffff;
+  border-color: rgba(244, 63, 94, 0.96);
+  box-shadow: 0 4px 12px rgba(244, 63, 94, 0.28);
+}
+.eg-del-btn.is-confirm:hover {
+  background: rgba(225, 29, 72, 0.96);
+  color: #ffffff;
+  border-color: rgba(225, 29, 72, 1);
+}
+.eg-del-btn.is-busy {
+  opacity: 0.55;
+  cursor: default;
+}
+.eg-card-del-btn {
+  opacity: 0;
+  pointer-events: none;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  transition: opacity 150ms ease, background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.eg-card:hover .eg-card-del-btn,
+.eg-list-row:hover .eg-card-del-btn,
+.eg-card-del-btn.is-confirm,
+.eg-card-del-btn.is-busy {
+  opacity: 1;
+  pointer-events: auto;
+}
+.eg-sub-del-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: rgba(var(--eg-ink-rgb), 0.44);
+  font: 500 10.5px/1.25 "MiSans", sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, background 140ms ease, color 140ms ease;
+}
+.eg-reply-item:hover .eg-sub-del-btn,
+.eg-sub-del-btn.is-confirm,
+.eg-sub-del-btn.is-busy {
+  opacity: 1;
+  pointer-events: auto;
+}
+.eg-sub-del-btn:hover {
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--eg-crimson);
+  border-color: transparent;
+}
+.eg-sub-del-btn.is-confirm {
+  background: rgba(244, 63, 94, 0.88);
+  color: #ffffff;
+}
 
 .eg-thread-head {
   font-size: 11px;

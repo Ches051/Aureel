@@ -118,6 +118,7 @@ const pageInflight = new Map<string, Promise<CommentPageResult>>();
 const floorReplyCache = new Map<string, { res: FloorRepliesResult; at: number }>();
 const floorReplyInflight = new Map<string, Promise<FloorRepliesResult>>();
 const kgSpecialIdByTrack = new Map<number, string>();
+const localPostedCommentIds = new Set<string>();
 const warmedAvatarUrls = new Set<string>();
 let neActorCache: { profile: CommentActorProfile | null; cookieKey: string; at: number } | null = null;
 let neActorInflight: Promise<CommentActorProfile | null> | null = null;
@@ -197,6 +198,38 @@ export function prefetchTopFloorReplies(
     }
   };
   pump();
+}
+
+export function patchCachedFloorDelete(
+  trackId: number,
+  parent: UnifiedComment,
+  replyId: string,
+): void {
+  const key = floorCacheKey(trackId, parent.platform, parent.id);
+  const hit = floorReplyCache.get(key);
+  if (hit) {
+    const before = hit.res.items.length;
+    hit.res.items = hit.res.items.filter((it) => it.id !== replyId);
+    if (hit.res.items.length < before) {
+      hit.res.total = Math.max(0, hit.res.total - 1, hit.res.items.length);
+    }
+  }
+  if (parent.inlineSubComments?.length) {
+    parent.inlineSubComments = parent.inlineSubComments.filter((it) => it.id !== replyId);
+  }
+  for (const sort of ["hot", "latest"] as const) {
+    const pHit = pageCache.get(pageCacheKey(trackId, parent.platform, sort));
+    if (!pHit) continue;
+    const item = pHit.res.items.find((c) => c.id === parent.id);
+    if (item) {
+      item.replyCount = Math.max(0, item.replyCount - 1);
+      if (item.inlineSubComments?.length) {
+        item.inlineSubComments = item.inlineSubComments.filter((it) => it.id !== replyId);
+      }
+    }
+    pHit.res.total = Math.max(0, pHit.res.total - 1);
+    countCache.set(trackId, { count: pHit.res.total, at: Date.now() });
+  }
 }
 
 export function patchCachedFloorReplyPost(
@@ -587,11 +620,32 @@ function mapNeteaseComment(raw: any, selfUid: number | null): UnifiedComment | n
     replyToUserId,
     replyToContent,
     parentPreview,
-    canDelete: Boolean(raw.owner || (selfUid && uid && String(selfUid) === uid)),
+    canDelete: Boolean(raw.owner || localPostedCommentIds.has(id) || (selfUid && uid && String(selfUid) === uid)),
   };
 }
 
-function mapQqComment(raw: any, qqSongId: string, qqMid: string): UnifiedComment | null {
+interface QqSelfIdentity {
+  uin: string;
+  uid: string;
+}
+
+function getQqSelfIdentity(): QqSelfIdentity {
+  try {
+    const acc = loadMultiAuth().accounts.qq;
+    if (!acc?.connected) return { uin: "", uid: "" };
+    const uinMatch = String(acc.cookie || "").match(/(?:^|;\s*)(?:uin|p_uin)=o?0*(\d+)/i);
+    const cookieUin = uinMatch ? uinMatch[1] : "";
+    const uidStr = String(acc.uid || "").replace(/^o?0*/, "").trim();
+    return {
+      uin: cookieUin || (/^\d+$/.test(uidStr) ? uidStr : ""),
+      uid: String(acc.uid || "").trim(),
+    };
+  } catch {
+    return { uin: "", uid: "" };
+  }
+}
+
+function mapQqComment(raw: any, qqSongId: string, qqMid: string, selfQq?: QqSelfIdentity): UnifiedComment | null {
   if (!raw || typeof raw !== "object") return null;
   const id = String(raw.commentid ?? raw.CmId ?? "");
   if (!id) return null;
@@ -622,15 +676,24 @@ function mapQqComment(raw: any, qqSongId: string, qqMid: string): UnifiedComment
   const tSec = Number(raw.time ?? raw.PubTime ?? 0) || 0;
   const timeMs = tSec > 1e12 ? tSec : tSec > 0 ? tSec * 1000 : 0;
   const avatar = normalizeCommentImageUrl(raw.avatarurl ?? raw.Avatar);
+  const rawUin = String(raw.uin ?? raw.Uin ?? "").replace(/^o?0*/, "").trim();
   const userId = String(raw.encrypt_uin ?? raw.EncryptUin ?? raw.uin ?? "").trim() || undefined;
 
   const rawSubs = Array.isArray(raw.subcomments) ? raw.subcomments : [];
   const inlineSubComments = rawSubs
-    .map((s: any) => mapQqComment(s, qqSongId, qqMid))
+    .map((s: any) => mapQqComment(s, qqSongId, qqMid, selfQq))
     .filter((x: UnifiedComment | null): x is UnifiedComment => Boolean(x));
 
   const replyCount =
     Number(raw.subcommentnum ?? raw.ReplyCnt ?? raw.SubCommentNum ?? inlineSubComments.length ?? 0) || 0;
+
+  const isSelfQq = Boolean(
+    raw.is_own ||
+      raw.IsMine ||
+      localPostedCommentIds.has(id) ||
+      (selfQq?.uin && rawUin && selfQq.uin === rawUin) ||
+      (selfQq?.uid && userId && selfQq.uid === userId),
+  );
 
   return {
     id,
@@ -653,7 +716,7 @@ function mapQqComment(raw: any, qqSongId: string, qqMid: string): UnifiedComment
     replyToContent,
     inlineSubComments: inlineSubComments.length ? inlineSubComments : undefined,
     parentPreview,
-    canDelete: Boolean(raw.is_own || raw.IsMine),
+    canDelete: isSelfQq,
     qqSongId,
     qqMid,
     qqSeqNo: raw.seqno ? String(raw.seqno) : undefined,
@@ -808,7 +871,7 @@ function mapKugouComment(
     replyToUserId,
     replyToContent,
     parentPreview,
-    canDelete: Boolean(selfUid && uid && selfUid === uid),
+    canDelete: Boolean(localPostedCommentIds.has(id) || (selfUid && uid && selfUid === uid)),
     kgSpecialId: specialId || String(raw.special_child_id || ""),
     kgTid: rootId,
     kgMixSongId: mixsongid,
@@ -986,13 +1049,14 @@ export async function fetchTrackComments(
         return { ok: false, platform: "qq", total: 0, items: [], hasMore: false, error: res?.errMsg || "拉取 QQ 音乐评论失败" };
       }
       const resolvedSongId = String(res.data.songId || target.songid || "");
+      const selfQq = getQqSelfIdentity();
       const hotRaw = Array.isArray(res.data.hotComment?.commentlist) ? res.data.hotComment!.commentlist : [];
       const latestRaw = Array.isArray(res.data.comment?.commentlist) ? res.data.comment!.commentlist : [];
       const hotItems = (hotRaw.length ? hotRaw : latestRaw)
-        .map((c) => mapQqComment(c, resolvedSongId, target.songmid))
+        .map((c) => mapQqComment(c, resolvedSongId, target.songmid, selfQq))
         .filter((x): x is UnifiedComment => Boolean(x));
       const latestItems = latestRaw
-        .map((c) => mapQqComment(c, resolvedSongId, target.songmid))
+        .map((c) => mapQqComment(c, resolvedSongId, target.songmid, selfQq))
         .filter((x): x is UnifiedComment => Boolean(x));
       const total = Number(res.data.comment?.commenttotal ?? res.data.hotComment?.commenttotal ?? Math.max(hotItems.length, latestItems.length)) || 0;
       const meta = { qqSongId: resolvedSongId, qqMid: target.songmid };
@@ -1176,8 +1240,9 @@ export async function fetchFloorReplies(
         ...(cursor ? { lastSeq: cursor } : {}),
       });
       const list = Array.isArray(res?.data?.list) ? res!.data!.list : [];
+      const selfQq = getQqSelfIdentity();
       const mapped = list
-        .map((c) => mapQqComment(c, parent.qqSongId || "", parent.qqMid || ""))
+        .map((c) => mapQqComment(c, parent.qqSongId || "", parent.qqMid || "", selfQq))
         .filter((x): x is UnifiedComment => Boolean(x));
       // 若 QQ 楼中楼接口极端受限返回空，无痕回退主评随附的 inlineSubComments，绝不空白
       const usedFallbackInline = mapped.length === 0 && isFirst && Boolean(parent.inlineSubComments?.length);
@@ -1310,6 +1375,9 @@ export async function postTrackComment(
             replyToContent: opts.replyTo?.content,
             canDelete: true,
           };
+      if (newComment.id && !newComment.id.startsWith("local-")) {
+        localPostedCommentIds.add(newComment.id);
+      }
       return { ok: true, newComment };
     }
     return { ok: false, error: res.message || res.msg || `网易云发表评论失败(${res.code ?? "err"})` };
@@ -1350,6 +1418,9 @@ export async function postTrackComment(
         qqSongId: target.songid,
         qqMid: target.songmid,
       };
+      if (newComment.id && !newComment.id.startsWith("local-")) {
+        localPostedCommentIds.add(newComment.id);
+      }
       return { ok: true, newComment };
     }
     if (res?.result === 301) {
@@ -1394,7 +1465,16 @@ export async function postTrackComment(
         content: text,
         name: kgTarget.name,
       };
-  const res = await kgApi<{ status?: number; err_code?: number; error_code?: number; msg?: string; error?: string }>(
+  const res = await kgApi<{
+    status?: number;
+    err_code?: number;
+    error_code?: number;
+    msg?: string;
+    error?: string;
+    id?: string | number;
+    cid?: string | number;
+    data?: { id?: string | number; cid?: string | number; comment_id?: string | number };
+  }>(
     endpoint,
     params,
     true,
@@ -1402,7 +1482,9 @@ export async function postTrackComment(
   const code = Number(res?.err_code ?? res?.error_code ?? (res?.status === 1 ? 0 : -1));
   if (res && (res.status === 1 || code === 0)) {
     const actor = getCachedCommentActorProfile("kugou");
-    const newId = `local-kg-${Date.now()}`;
+    const remoteKgId = String(res.data?.id ?? res.data?.cid ?? res.data?.comment_id ?? res.id ?? res.cid ?? "").trim();
+    const newId = remoteKgId || `local-kg-${Date.now()}`;
+    if (remoteKgId) localPostedCommentIds.add(remoteKgId);
     const newComment: UnifiedComment = {
       id: newId,
       rootId: kgTid || newId,
@@ -1511,6 +1593,9 @@ export async function deleteTrackComment(
   if (!isCommentPlatformSignedIn(plat)) {
     return { ok: false, authRequired: true, error: "请先登录对应平台账号" };
   }
+  if (!comment.id || comment.id.startsWith("local-")) {
+    return { ok: false, error: "评论正在云端同步中，请点右上角刷新后再删除" };
+  }
   if (plat === "netease") {
     const res = await neFetch<{ code?: number; message?: string }>("/comment", {
       t: "0",
@@ -1519,7 +1604,10 @@ export async function deleteTrackComment(
       commentId: comment.id,
       timestamp: String(Date.now()),
     });
-    if (res?.code === 200) return { ok: true };
+    if (res?.code === 200) {
+      localPostedCommentIds.delete(comment.id);
+      return { ok: true };
+    }
     if (res?.code === 301) return { ok: false, authRequired: true, error: "网易云登录已失效" };
     return { ok: false, error: res?.message || "删除网易云评论失败" };
   }
@@ -1530,7 +1618,10 @@ export async function deleteTrackComment(
       ...(comment.qqMid ? { mid: comment.qqMid } : {}),
       biztype: 1,
     });
-    if (res?.result === 100) return { ok: true };
+    if (res?.result === 100) {
+      localPostedCommentIds.delete(comment.id);
+      return { ok: true };
+    }
     if (res?.result === 301 && allowRefreshRetry) {
       const refreshed = await refreshQqSession();
       if (refreshed === "ok") return deleteTrackComment(track, comment, false);
@@ -1538,18 +1629,27 @@ export async function deleteTrackComment(
     return { ok: false, error: res?.errMsg || "删除 QQ 评论失败" };
   }
   if (plat === "kugou") {
+    const floorTid =
+      comment.kgTid && comment.kgTid !== comment.id
+        ? comment.kgTid
+        : comment.rootId && comment.rootId !== comment.id
+          ? comment.rootId
+          : "";
     const res = await kgApi<{ status?: number; err_code?: number; error_code?: number; msg?: string }>(
       "/comment/music/del",
       {
         cid: comment.id,
         ...(comment.kgSpecialId ? { special_id: comment.kgSpecialId } : {}),
         ...(comment.kgMixSongId ? { mixsongid: comment.kgMixSongId } : {}),
-        ...(comment.kgTid && comment.kgTid !== comment.id ? { tid: comment.kgTid } : {}),
+        ...(floorTid ? { tid: floorTid } : {}),
       },
       true,
     );
     const code = Number(res?.err_code ?? res?.error_code ?? (res?.status === 1 ? 0 : -1));
-    if (res && (res.status === 1 || code === 0)) return { ok: true };
+    if (res && (res.status === 1 || code === 0)) {
+      localPostedCommentIds.delete(comment.id);
+      return { ok: true };
+    }
     if (allowRefreshRetry && (code === 20010 || code === 20001 || code === 301)) {
       const r = await refreshKugouSession();
       if (r === "ok") return deleteTrackComment(track, comment, false);

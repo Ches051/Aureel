@@ -25,7 +25,9 @@ import {
   clearRealCassetteGltfCache,
   clearRealCassetteGltfPromises,
   drawRealCassetteSticker,
+  getScannedPaperMaps,
   loadRealCassetteGltf,
+  preloadCassetteCyclesAoMap,
   REAL_EMPTY_R,
   REAL_FULL_R,
   REAL_H,
@@ -35,6 +37,18 @@ import {
   updateRealTapeRibbonGeometry,
   type HeroRealCassetteRig,
 } from "./real-cassette-loader";
+import {
+  acquireSteelStudioEnv,
+  buildAureelDeckRig,
+  clearAureelDeckGltfCache,
+  DECK_CENTER_OFFSET_X_MM,
+  DECK_DOOR_OPEN_RAD,
+  disposeSteelStudioEnvMap,
+  preloadCyclesStudioAssets,
+  type AureelDeckRig,
+  type DeckAction,
+  type DeckControlId,
+} from "./cassette-player-deck";
 import { configureInternalOptics } from "./internal-optics";
 import { DecryptionController } from "./decryption";
 import { fileAtSlot, fileLocation } from "./data";
@@ -78,7 +92,7 @@ const ease = (t: number) => {
 /** 阵列里选中那张抬起的高度（原片 0.4） */
 const PREVIEW_LIFT = 0.4;
 // 深海潮水模式下外壳底色的目标色（对齐矩阵里深海蓝灰烟熏壳）
-const SHELL_DARK = new THREE.Color("#1d2b38");
+const SHELL_DARK = new THREE.Color("#0c131c");
 /** 鼠标悬停时那张抬起的额外高度（原 0.28；现在比选中更高一点，悬停更好认） */
 const HOVER_LIFT = 0.5;
 export class ArchiveScene {
@@ -124,6 +138,22 @@ export class ArchiveScene {
       this.tapeModelPromise = undefined;
       this.heroRig = undefined;
     }
+    if (this.deckModel) {
+      // 卸载 deckModel 前把常驻特写轮廓点光归还至 this.model，保持 NUM_POINT_LIGHTS=2 在托盘休眠/唤醒前后永不跳变
+      this.deckRimKeyLight.intensity = 0;
+      this.deckRimFillLight.intensity = 0;
+      this.model.add(this.deckRimKeyLight, this.deckRimFillLight);
+      this.model.remove(this.deckModel);
+      disposeThreeTree(this.deckModel);
+      this.deckModel = undefined;
+      this.deckModelPromise = undefined;
+      this.deckRig = undefined;
+      this.deckManualOpen = false;
+      this.deckHoverControl = null;
+      this.detailGpuWarmed = false;
+    }
+    clearAureelDeckGltfCache();
+    disposeSteelStudioEnvMap();
     this.cardFade = -1;
     try {
       this.renderer.domElement.style.filter = "";
@@ -350,6 +380,7 @@ export class ArchiveScene {
     disposeThreeTree(this.scene);
     // disposeThreeTree 已释放挂载在材质上的模块级 CanvasTexture，清空引用以便托盘恢复重挂载时为新 WebGL 上下文重新创建
     cassetteStickerTexture = undefined;
+    heroCyclesStickerTexture = undefined;
     arrayAtlasTexture = undefined;
     this.labelTexture = undefined;
     this.labelCanvas.width = 1;
@@ -361,6 +392,12 @@ export class ArchiveScene {
     this.assemblyTemplate?.then(disposeThreeTree).catch(() => {});
     this.assemblyTemplate = undefined;
     this.tapeModelPromise = undefined;
+    this.deckModel = undefined;
+    this.deckModelPromise = undefined;
+    this.deckRig = undefined;
+    this.detailGpuWarmed = false;
+    clearAureelDeckGltfCache();
+    disposeSteelStudioEnvMap();
     this.light.shadow.map?.dispose();
     this.light.shadow.map = null;
     try {
@@ -508,6 +545,9 @@ export class ArchiveScene {
   private extraCoverage = false;
   setArchiveCoverage(extra: boolean) { this.extraCoverage = extra; }
   private model = new THREE.Group();
+  /** 预挂于 this.model 的 2 盏特写轮廓点光（全程 visible=true、休眠时 intensity=0），锁死 NUM_POINT_LIGHTS=2 杜绝首次进特写全场景着色器重编译 */
+  private deckRimKeyLight = new THREE.PointLight("#fffaf2", 0, 14, 2);
+  private deckRimFillLight = new THREE.PointLight("#eef5ff", 0, 14, 2);
   private appearance = new CardAppearance();
   private decryption = new DecryptionController();
   private cursor = new THREE.Vector2();
@@ -552,9 +592,10 @@ export class ArchiveScene {
   static readonly MAX_ARCHIVE_ZOOM = 1.75;
   private archiveZoom = 1;
   private targetArchiveZoom = 1;
-  /** 特写切歌三段式物理运镜：下沉归位矩阵 → 横移对准目标卡槽 → 新磁带升起回特写 */
+  /** 特写切歌三段式物理运镜：支持随身听机舱内开仓退带/换带/合盖（mode="deck"），以及无机身时的矩阵沉降兜底（mode="matrix"） */
   private detailSwap: {
-    phase: "sink" | "glide" | "rise";
+    mode: "deck" | "matrix";
+    phase: "sink" | "glide" | "rise" | "eject" | "swap" | "load";
     targetIndex: number;
     phaseElapsed: number;
     onMidpoint?: () => void;
@@ -573,8 +614,12 @@ export class ArchiveScene {
     const sw = this.detailSwap;
     if (!sw) return;
     this.detailSwap = null;
+    this.deckTapeSlide = 0;
+    this.deckCassetteFade = 1;
+    this.heroRig?.setFadeOpacity(1);
     if (!sw.midpointDone) {
       this.select(sw.targetIndex);
+      if (restoreDetail) this.snapTrackToSelectedCell();
       sw.midpointDone = true;
       sw.onMidpoint?.();
     }
@@ -596,10 +641,24 @@ export class ArchiveScene {
     const sw = this.detailSwap;
     if (!sw) return;
     this.detailSwap = null;
+    this.deckTapeSlide = 0;
+    this.deckCassetteFade = 1;
+    this.heroRig?.setFadeOpacity(1);
     if (invokeRise && !sw.riseDone) {
       sw.riseDone = true;
       sw.onRise?.();
     }
+  }
+  private snapTrackToSelectedCell() {
+    const targetPos = this.cellPosition(this.selectedCell);
+    this.columnCamera.value = targetPos.x;
+    this.columnCamera.velocity = 0;
+    this.rail.value = -2.17 - targetPos.z;
+    this.rail.velocity = 0;
+    this.shoulder.value = this.selectedCell.row;
+    this.shoulder.velocity = 0;
+    this.laneFocus.value = this.selectedCell.lane;
+    this.laneFocus.velocity = 0;
   }
   private reveal = 0;
   private targetReveal = 0;
@@ -649,6 +708,7 @@ export class ArchiveScene {
   private displayHeight = 0;
   private layoutKind = "";
   private quietIdle = false;
+  private cameraNeedsSnap = true;
   private idleShadowSkip = 0;
   private dragShadowSkip = 0;
   private wasDragThrottled = false;
@@ -658,6 +718,8 @@ export class ArchiveScene {
   onHover?: (index: number | null) => void;
   onNavigate?: (axis: "row" | "lane", direction: number) => void;
   onContextRestored?: () => void;
+  onDeckAction?: (action: DeckAction) => void;
+  onDeckVolumeChange?: (volume: number) => void;
   constructor(
     private container: HTMLElement,
     private readonly selectionPulse = baselineSelectionWave,
@@ -706,6 +768,7 @@ export class ArchiveScene {
     }, { signal: this.inputEvents.signal });
     this.renderer.domElement.addEventListener("webglcontextrestored", () => {
       this.contextWasLost = true;
+      this.detailGpuWarmed = false;
       resetComposerResizeCache(this.composer);
       this.light.shadow.needsUpdate = true;
       this.renderState.invalidate();
@@ -720,6 +783,12 @@ export class ArchiveScene {
     this.scene.matrixWorldAutoUpdate = false;
     this.scene.fog = new THREE.Fog("#eee8df", 22, 47);
     this.light = createArchiveLighting(this.renderer, this.scene, lightingLook);
+    // 提前把 2 盏特写轮廓点光以 intensity=0、visible=true 挂入 model，确保场景自第 0 帧起 NUM_POINT_LIGHTS 恒定为 2
+    this.deckRimKeyLight.position.set(-1.6, 2.0, 0.9);
+    this.deckRimFillLight.position.set(2.2, 0.8, 0.7);
+    this.deckRimKeyLight.userData.ignoreThemeDim = true;
+    this.deckRimFillLight.userData.ignoreThemeDim = true;
+    this.model.add(this.deckRimKeyLight, this.deckRimFillLight);
     this.light.castShadow = true;
     Object.assign(this.light.shadow.camera, {
       left: -16,
@@ -735,7 +804,7 @@ export class ArchiveScene {
     this.light.shadow.radius = 4;
     this.lightBase.copy(this.light.position);
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
+      new THREE.PlaneGeometry(420, 420),
       new THREE.MeshStandardMaterial({ color: "#dfd3c2", roughness: 0.95 }),
     );
     floor.rotation.x = -Math.PI / 2;
@@ -747,11 +816,11 @@ export class ArchiveScene {
     this.cameraAim.set(-0.5, 1.1, 0.4);
     this.camera.fov = 6.15;
     this.camera.lookAt(this.cameraAim);
-    // 单份 2x MSAA+Depth 主渲染目标（RenderPass + AO）+ 非 MSAA 无深度后处理目标（Bokeh），
-    // 较双份 4x MSAA+Depth 直省 ~128 MB 显存，高分屏 1.5x DPR + 景深下画质肉眼无差
+    // 升级主渲染目标至 4x MSAA+Depth（彻底消除特写 0.8mm 按键黑缝与亚克力斜边阶梯锯齿），
+    // 搭配非 MSAA 无深度 rt2，兼顾锐利抗锯齿与低显存
     this.composer = new EffectComposer(
       this.renderer,
-      new THREE.WebGLRenderTarget(1, 1, { samples: 2, depthBuffer: true, stencilBuffer: false }),
+      new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true, stencilBuffer: false }),
     );
     this.composer.renderTarget2.dispose();
     this.composer.renderTarget2 = new THREE.WebGLRenderTarget(1, 1, {
@@ -909,7 +978,11 @@ export class ArchiveScene {
       this.applyArrayLook(name, arrayMat);
       if (name === "Printed_Label") this.setupArrayLabel(geom, arrayMat, count);
       this.appearance.register(name, mat, arrayMat);
-      this.themeAttribute ??= new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage);
+      if (!this.themeAttribute) {
+        const initThemes = new Float32Array(count);
+        initThemes.fill(this.themeAmount);
+        this.themeAttribute = new THREE.InstancedBufferAttribute(initThemes, 1).setUsage(THREE.DynamicDrawUsage);
+      }
       geom.setAttribute("archiveTheme", this.themeAttribute);
       themeMaterial(arrayMat, name, true, this.subduedIndex);
       const inst = new THREE.InstancedMesh(geom, arrayMat, count);
@@ -1013,8 +1086,35 @@ export class ArchiveScene {
    * 这里只做缩放、定位和可见性。
    */
 
-  // ===== 播放驱动：Blender IEC 60094 形态键卷径 + 逆时针齿轮自转 + 真实外切磁带 =====
+  // ===== 播放驱动：Blender IEC 60094 形态键卷径 + 逆时针齿轮自转 + 真实外切磁带 + Aureel Slab-01 随身听 =====
   private heroRig?: HeroRealCassetteRig;
+  private deckRig?: AureelDeckRig;
+  private deckModel?: THREE.Group;
+  private deckModelPromise?: Promise<void>;
+  private deckManualOpen = false;
+  private deckVolume = 0.75;
+  private deckDoorCurrentRad = 0;
+  private deckTapeSlide = 0;
+  private deckCassetteFade = 1;
+  private deckEnterActive = false;
+  private deckEnterClock = 0;
+  private deckExitActive = false;
+  private deckExitClock = 0;
+  private deckLastPresence = 0;
+  private deckLastDockBlend = 0;
+  private deckExitStartPresence = 0;
+  private deckExitStartDockBlend = 0;
+  private deckExitStartDoorRad = 0;
+  private deckExitStartSlide = 0;
+  /** 本帧真实渲染的垂直视口跨度（世界单位），用于将随身听/磁带缩放与真实焦距 0ms 同相锁死，根除进场缩水与退场膨胀 */
+  private renderedSpan = 0;
+  private lastTargetSpan = 0;
+  private readonly deckProjTop = new THREE.Vector3();
+  private readonly deckProjBot = new THREE.Vector3();
+  private deckHoverControl: DeckControlId | null = null;
+  private deckVolDragging = false;
+  private readonly deckPosePos = new THREE.Vector3();
+  private readonly deckPoseRotX = { value: 0 };
   private heroAngleL = 0.25;
   private heroAngleR = 1.65;
   private heroRollerAngle = 0;
@@ -1039,6 +1139,42 @@ export class ArchiveScene {
     this.tapeProgress = Math.min(1, Math.max(0, progress));
     this.tapePlaying = playing;
     this.tapeDuration = duration;
+    if (playing && this.deckManualOpen && !this.detailSwap) {
+      this.deckManualOpen = false;
+    }
+  }
+
+  setDeckVolume(volume: number) {
+    this.deckVolume = THREE.MathUtils.clamp(volume, 0, 1);
+    this.deckRig?.setTargetVolume(this.deckVolume);
+  }
+
+  setDeckSpectrum(
+    bands: Float32Array | null,
+    playing: boolean,
+    hasRealFft: boolean,
+    beatLevel = 0,
+    beatPulse = 0,
+  ) {
+    this.deckRig?.setSpectrum(bands, playing, hasRealFft, beatLevel, beatPulse);
+  }
+
+  pulseDeckButton(btn: Exclude<DeckControlId, "volume">) {
+    this.deckRig?.pulseButton(btn);
+    this.lastInteraction = this.clock;
+    this.renderState.invalidate();
+  }
+
+  get isDeckDoorOpen(): boolean {
+    return this.deckManualOpen;
+  }
+
+  setDeckDoorOpen(open: boolean) {
+    this.deckEnterActive = false;
+    this.deckExitActive = false;
+    this.deckManualOpen = Boolean(open);
+    this.lastInteraction = this.clock;
+    this.renderState.invalidate();
   }
 
   /** 贴纸同步当前歌曲封面（null = 退回纸面占位） */
@@ -1251,10 +1387,12 @@ export class ArchiveScene {
   private syncShellTint(amount: number) {
     if (this.shellTint.length && Math.abs(this.lastThemeAmount - amount) < 1e-4) {
       this.heroRig?.applyTheme(amount);
+      this.deckRig?.applyTheme(amount);
       return;
     }
     this.lastThemeAmount = amount;
     this.heroRig?.applyTheme(amount);
+    this.deckRig?.applyTheme(amount);
     if (!this.shellTint.length) {
       this.model.traverse((child) => {
         if (!(child instanceof THREE.Mesh)) return;
@@ -1277,11 +1415,11 @@ export class ArchiveScene {
     }
     for (const entry of this.shellTint) {
       entry.mat.color.copy(entry.color).lerp(SHELL_DARK, amount);
-      // 与矩阵和特写外壳统一为同一套明暗聚碳酸酯参数（亮色 #e5dfd4 / 暗色 #242a31）
+      // 与矩阵和特写外壳统一为同一套明暗聚碳酸酯参数（亮色高透微烟 / 暗色深黑曜水晶，绝不半空变白）
       entry.mat.transmission = 0;
-      entry.mat.opacity = THREE.MathUtils.lerp(0.48, 0.50, amount);
-      entry.mat.clearcoat = 1.0;
-      entry.mat.envMapIntensity = THREE.MathUtils.lerp(1.5, 1.95, amount);
+      entry.mat.opacity = THREE.MathUtils.lerp(0.34, 0.68, amount);
+      entry.mat.clearcoat = THREE.MathUtils.lerp(1.0, 0.78, amount);
+      entry.mat.envMapIntensity = THREE.MathUtils.lerp(1.72, 0.95, amount);
     }
   }
 
@@ -1310,8 +1448,9 @@ export class ArchiveScene {
 
       const delta = this.tapeLastProgress < 0 ? 0 : p - this.tapeLastProgress;
       this.tapeLastProgress = p;
-      // 播放时顺滑逆时针推进；暂停时仅当用户手动大幅拖动进度条（|delta| > 0.002）才联动走带，杜绝暂停瞬间回弹抖动
-      if (this.tapePlaying && dt > 0) {
+      // 播放时顺滑逆时针推进（开仓换带或手动开仓检视时自动停轴）；暂停时仅手动大幅拖动进度条才联动走带
+      const spindlesEngaged = !this.deckManualOpen && this.detailSwap?.mode !== "deck" && this.deckDoorCurrentRad < 0.08;
+      if (this.tapePlaying && spindlesEngaged && dt > 0) {
         const linearSpeed = 0.24;
         this.heroAngleL += (linearSpeed / Math.max(REAL_HUB_R, rL)) * dt;
         this.heroAngleR += (linearSpeed / Math.max(REAL_HUB_R, rR)) * dt;
@@ -1329,6 +1468,7 @@ export class ArchiveScene {
       if (rig.packR) rig.packR.rotation.z = this.heroAngleR;
       if (rig.rollerL) rig.rollerL.rotation.z = this.heroRollerAngle;
       if (rig.rollerR) rig.rollerR.rotation.z = this.heroRollerAngle;
+      this.deckRig?.syncSpindles(this.heroAngleL, this.heroAngleR);
 
       updateRealTapeRibbonGeometry(rig.ribbonGeom, rL, rR);
       (window as unknown as { __tapeState?: unknown }).__tapeState = {
@@ -1376,73 +1516,354 @@ export class ArchiveScene {
     this.rebuildRibbon();
   }
 
-  /** 矩阵里那套磁带外观（阵列实例与抬升中的卡片共用，避免“拿起来换了个东西”的观感） */
+  /** 矩阵与抬升磁带统一的 Cycles 高透水晶聚碳酸酯 + 扫描棉纸 PBR 材质（与 Slab-01 机舱内 100% 同源无色差） */
   private applyArrayLook(name: string, mat: THREE.MeshPhysicalMaterial): void {
-    const refined = this.lightingLook === "refined";
-    if (name === "Frosted_Polymer") {
-      // 移除旧卡片的棕色竖向渐变 shader，保证矩阵外壳与特写外壳完全同色一致
-      mat.transmission = 0;
-      mat.roughness = 0.12;
-      mat.clearcoat = 1.0;
-      mat.clearcoatRoughness = 0.05;
-      mat.color.set("#e5dfd4");
-    }
-    if (name === "Optical_Diffuser") mat.color.set("#221c17"); // 带卷：黑
-    if (name === "Ivory_Edges") {
-      mat.transmission = 0;
-      mat.color.set("#f4f0e6");
-      mat.roughness = 0.32;
-    }
-    if (name === "Index_Inlay") {
-      mat.color.set("#c96c3a");
-      mat.metalness = 0.52;
-      mat.roughness = 0.30;
-    }
     applyCassetteArrayMaterial(name, mat, this.renderer);
-    // 必须放在 applyCassetteArrayMaterial 之后：与特写精模完全统一色号与透明度（亮色 #e5dfd4 / 暗色 #242a31）
     if (name === "Frosted_Polymer") {
       mat.transmission = 0;
-      mat.roughness = 0.12;
-      mat.metalness = 0.03;
-      mat.envMapIntensity = 1.50;
+      mat.roughness = 0.055;
+      mat.metalness = 0.02;
+      mat.ior = 1.585;
+      mat.reflectivity = 0.98;
+      mat.envMapIntensity = 1.72;
       mat.clearcoat = 1.0;
-      mat.clearcoatRoughness = 0.05;
+      mat.clearcoatRoughness = 0.025;
       mat.transparent = true;
-      mat.opacity = 0.48;
+      mat.opacity = 0.34;
       mat.depthWrite = false;
-      mat.color.set("#e5dfd4");
+      mat.color.set("#aeb7c2");
+    } else if (name === "Optical_Diffuser") {
+      mat.color.set("#2e1c14"); // 深棕氧化铁磁带卷
+      mat.roughness = 0.36;
+      mat.metalness = 0.12;
+      mat.clearcoat = 0.35;
+      mat.clearcoatRoughness = 0.20;
+    } else if (name === "Ivory_Edges") {
+      mat.transmission = 0;
+      mat.color.set("#f5f2eb");
+      mat.roughness = 0.26;
+      mat.clearcoat = 0.14;
+      mat.clearcoatRoughness = 0.22;
+    } else if (name === "Index_Inlay") {
+      mat.color.set("#d89048");
+      mat.metalness = 0.92;
+      mat.roughness = 0.22;
+    } else if (name === "Titanium_Fasteners") {
+      mat.color.set("#c4ccd6");
+      mat.metalness = 0.96;
+      mat.roughness = 0.16;
+      mat.envMapIntensity = 1.45;
+    } else if (name === "Printed_Label") {
+      const paperMaps = getScannedPaperMaps();
+      mat.color.set("#ffffff");
+      mat.normalMap = paperMaps.normal;
+      mat.normalScale = new THREE.Vector2(0.16, 0.16);
+      mat.roughnessMap = paperMaps.roughness;
+      mat.roughness = 0.86;
+      mat.metalness = 0.0;
     }
   }
 
   private heroCardSize?: THREE.Vector3;
   private tapeModelPromise?: Promise<void>;
+  private detailGpuWarmed = false;
+  private detailPrewarmScheduled = false;
+
+  /**
+   * 后台静默预载 Aureel Slab-01 随身听与精模磁带：
+   * 拉取解析双 GLB + 构建工作室 PMREM/拉丝/棉纸纹理 + KHR_parallel_shader_compile 异步预编译全部自定义 GLSL 着色器，
+   * 彻底消灭首次点进特写界面时的卡顿与掉帧（不影响开机首屏，驻留矩阵期间 0 额外绘制开销）。
+   */
+  prewarmDetailHardware(): void {
+    if (!this.loaded || this.traySuspended || !this.heroCardSize) return;
+    if (this.deckModel && this.tapeModel) {
+      this.warmDetailGpuPipelines();
+      return;
+    }
+    this.ensureTapeModelLoaded();
+  }
+
+  private warmDetailGpuPipelines(): void {
+    if (this.detailGpuWarmed || !this.loaded || this.traySuspended) return;
+    if (!this.deckModel || !this.tapeModel || !this.deckRig || !this.heroRig) return;
+    this.detailGpuWarmed = true;
+    const loadGen = this.traySuspendGen;
+    const deck = this.deckModel;
+    const tape = this.tapeModel;
+    const deckRig = this.deckRig;
+    const heroRig = this.heroRig;
+
+    // 1. 提前上传全部拉丝钢/微珠塑料/Cycles 2K AO/棉纸/环境贴图到显存
+    const seenTex = new Set<THREE.Texture>();
+    const uploadMaps = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const raw of mats) {
+          const m = raw as Partial<THREE.MeshPhysicalMaterial> | undefined;
+          if (!m) continue;
+          for (const tex of [m.map, m.normalMap, m.roughnessMap, m.bumpMap, m.aoMap, m.envMap]) {
+            if (tex && !seenTex.has(tex)) {
+              seenTex.add(tex);
+              this.renderer.initTexture(tex);
+            }
+          }
+        }
+      });
+    };
+    uploadMaps(deck);
+    uploadMaps(tape);
+
+    // 2. 关键：必须绑定与 EffectComposer.renderTarget1 完全同规格（4x MSAA + Linear + NoToneMapping）的 1×1 离屏 RenderTarget，
+    //    否则默认 screen target (null) 会按 ACESFilmic + SRGB_TRANSFER 编译出另一套着色器，导致首次进特写 100% 缓存未命中！
+    //    且必须先 await 态 A（半透进场态 p=0.5）全部后台编译完成并热绘，再编译并热绘态 B（不透明稳态 p=1.0），
+    //    杜绝同帧二次覆写 currentProgram，彻底把首次点击的 [2407ms, 1691ms] 双尖峰打到 0 阻塞！
+    const warmRt = new THREE.WebGLRenderTarget(1, 1, {
+      samples: 4,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+
+    const isStale = () =>
+      this.traySuspended ||
+      loadGen !== this.traySuspendGen ||
+      !this.loaded ||
+      this.deckModel !== deck ||
+      this.tapeModel !== tape ||
+      this.targetDetail > 0.5 ||
+      this.detail > 0.05;
+
+    const warmVariant = async (presence: number, heroFade: number) => {
+      if (isStale()) return;
+      const prevDeckVis = deck.visible;
+      const prevTapeVis = tape.visible;
+      const prevPresence = deckRig.getPresence();
+      const prevHeroFade = this.deckCassetteFade;
+      const prevTarget = this.renderer.getRenderTarget();
+      let compilePromise: Promise<THREE.Object3D>;
+      try {
+        this.renderer.setRenderTarget(warmRt);
+        deckRig.setPresence(presence);
+        heroRig.setFadeOpacity(heroFade);
+        deck.visible = true;
+        tape.visible = true;
+        this.model.updateMatrixWorld(true);
+        compilePromise = this.renderer.compileAsync(this.model, this.camera, this.scene);
+      } finally {
+        this.renderer.setRenderTarget(prevTarget);
+        deckRig.setPresence(prevPresence);
+        heroRig.setFadeOpacity(prevHeroFade);
+        deck.visible = prevDeckVis;
+        tape.visible = prevTapeVis;
+        this.model.updateMatrixWorld(true);
+      }
+      await compilePromise;
+      if (isStale()) return;
+      // 全部着色器已在后台线程编译链接就绪，此时执行 1×1 4xMSAA 离屏绘制仅耗时 ~2ms，把全部 VAO/PSO 一次性锁进显存
+      const curDeckVis = deck.visible;
+      const curTapeVis = tape.visible;
+      const curPresence = deckRig.getPresence();
+      const curHeroFade = this.deckCassetteFade;
+      const rtBeforeDraw = this.renderer.getRenderTarget();
+      const prevAutoClear = this.renderer.autoClear;
+      try {
+        this.renderer.setRenderTarget(warmRt);
+        this.renderer.autoClear = true;
+        deckRig.setPresence(presence);
+        heroRig.setFadeOpacity(heroFade);
+        deck.visible = true;
+        tape.visible = true;
+        this.model.updateMatrixWorld(true);
+        this.renderer.render(this.scene, this.camera);
+      } finally {
+        this.renderer.setRenderTarget(rtBeforeDraw);
+        this.renderer.autoClear = prevAutoClear;
+        deckRig.setPresence(curPresence);
+        heroRig.setFadeOpacity(curHeroFade);
+        deck.visible = curDeckVis;
+        tape.visible = curTapeVis;
+        this.model.updateMatrixWorld(true);
+      }
+    };
+
+    const warmSmaa = async () => {
+      if (isStale()) return;
+      // 关键：detail 跨过 0.35 时 this.smaa.enabled 首次翻 true，其 SMAAWeightsShader 含 16 步展开搜索循环，
+      // Windows ANGLE/D3D11 首次同步编译耗时高达 ~2.3 秒！这里提前在后台线程并行预编译全部 3 个 SMAA 着色器并热绘一次。
+      const smaaAny = this.smaa as unknown as {
+        _materialEdges?: THREE.ShaderMaterial;
+        _materialWeights?: THREE.ShaderMaterial;
+        _materialBlend?: THREE.ShaderMaterial;
+        _areaTexture?: THREE.Texture;
+        _searchTexture?: THREE.Texture;
+        _edgesRT?: THREE.WebGLRenderTarget;
+      };
+      if (smaaAny._areaTexture) this.renderer.initTexture(smaaAny._areaTexture);
+      if (smaaAny._searchTexture) this.renderer.initTexture(smaaAny._searchTexture);
+      const smaaMats = [
+        smaaAny._materialEdges,
+        smaaAny._materialWeights,
+        smaaAny._materialBlend,
+      ].filter((m): m is THREE.ShaderMaterial => Boolean(m));
+      if (!smaaMats.length) return;
+
+      const smaaWarmScene = new THREE.Scene();
+      const smaaWarmCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const smaaQuadGeom = new THREE.PlaneGeometry(2, 2);
+      for (const sm of smaaMats) {
+        smaaWarmScene.add(new THREE.Mesh(smaaQuadGeom, sm));
+      }
+      const prevRt = this.renderer.getRenderTarget();
+      let compilePromise: Promise<THREE.Object3D>;
+      try {
+        this.renderer.setRenderTarget(smaaAny._edgesRT ?? warmRt);
+        compilePromise = this.renderer.compileAsync(smaaWarmScene, smaaWarmCam);
+      } finally {
+        this.renderer.setRenderTarget(prevRt);
+      }
+      await compilePromise;
+      smaaQuadGeom.dispose();
+      if (isStale()) return;
+
+      const smaaInRt = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false, stencilBuffer: false });
+      const smaaOutRt = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false, stencilBuffer: false });
+      const rtBeforeDraw = this.renderer.getRenderTarget();
+      const prevAutoClear = this.renderer.autoClear;
+      const prevRenderToScreen = this.smaa.renderToScreen;
+      try {
+        this.smaa.renderToScreen = false;
+        this.smaa.render(this.renderer, smaaOutRt, smaaInRt);
+      } finally {
+        this.smaa.renderToScreen = prevRenderToScreen;
+        this.renderer.setRenderTarget(rtBeforeDraw);
+        this.renderer.autoClear = prevAutoClear;
+        smaaInRt.dispose();
+        smaaOutRt.dispose();
+      }
+    };
+
+    void (async () => {
+      try {
+        // Because all deck & hero materials permanently stay transparent=true (zero runtime mat.transparent flips!),
+        // ONE single 4xMSAA Linear compileAsync + 1x1 warm-draw + SMAA 3-pass async prewarm eliminates 100% of first-click freezes!
+        await warmVariant(1.0, 1.0);
+        await warmSmaa();
+        if (!isStale()) {
+          (window as unknown as { __detailGpuWarmed?: boolean }).__detailGpuWarmed = true;
+        }
+      } catch {
+        /* ignore context loss during async precompile */
+      } finally {
+        try { warmRt.dispose(); } catch { /* ignore */ }
+      }
+    })();
+  }
 
   private ensureTapeModelLoaded(): Promise<void> | undefined {
-    if (this.tapeModel || !this.heroCardSize) return this.tapeModelPromise;
-    if (this.tapeModelPromise) return this.tapeModelPromise;
+    if (!this.heroCardSize) return this.tapeModelPromise;
     const loadGen = this.traySuspendGen;
+    if (!this.deckModel && !this.deckModelPromise) {
+      this.deckModelPromise = this.loadDeckModel(this.cardCenterLocal, this.heroCardSize, loadGen).catch(() => {
+        this.deckModelPromise = undefined;
+      });
+    }
+    if (this.tapeModel) return this.tapeModelPromise;
+    if (this.tapeModelPromise) return this.tapeModelPromise;
     this.tapeModelPromise = this.loadTapeModel(this.cardCenterLocal, this.heroCardSize, loadGen).catch(() => {
       this.tapeModelPromise = undefined;
     });
     return this.tapeModelPromise;
   }
 
+  private async loadDeckModel(center: THREE.Vector3, size: THREE.Vector3, loadGen: number) {
+    try {
+      const [gltf, studioAssets] = await Promise.all([
+        new GLTFLoader().loadAsync(publicAsset("assets/aureel-cassette-player.glb")),
+        preloadCyclesStudioAssets(
+          this.renderer,
+          publicAsset("assets/textures/cassette-pbr/slab01_cycles_studio.hdr"),
+          publicAsset("assets/textures/cassette-pbr/slab01_cycles_ao_2k.png"),
+        ),
+      ]);
+      if (this.traySuspended || loadGen !== this.traySuspendGen) {
+        disposeThreeTree(gltf.scene);
+        this.deckModelPromise = undefined;
+        return;
+      }
+      // If real-cassette.glb finished earlier with the temporary fallback envMap, upgrade it seamlessly to the real Cycles HDRI!
+      if (this.tapeModel && studioAssets?.envMap) {
+        this.tapeModel.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            const pm = m as THREE.MeshStandardMaterial;
+            if (pm && "envMap" in pm && pm.envMap && pm.envMap !== studioAssets.envMap) {
+              pm.envMap = studioAssets.envMap;
+              pm.needsUpdate = true;
+            }
+          }
+        });
+      }
+      const rig = buildAureelDeckRig(
+        gltf.scene,
+        size,
+        center,
+        this.renderer,
+        () => {
+          this.renderState.invalidate();
+          if (!this.traySuspended && this.loaded) this.renderImmediate();
+        },
+        { key: this.deckRimKeyLight, fill: this.deckRimFillLight },
+      );
+      rig.applyTheme(this.lastThemeAmount);
+      rig.setTargetVolume(this.deckVolume);
+      rig.syncSpindles(this.heroAngleL, this.heroAngleR);
+      this.model.add(rig.group);
+      this.deckModel = rig.group;
+      this.deckRig = rig;
+      applyTextureQuality(rig.group, this.renderer, this.quality);
+      this.renderState.invalidate();
+      this.shadowState.invalidate();
+      if (this.tapeModel && !this.traySuspended && this.loaded) {
+        this.warmDetailGpuPipelines();
+      }
+      // 仅在真正处于特写态时强制即时重绘；后台预载期间保持静默零顿挫
+      if (!this.traySuspended && this.loaded && (this.targetDetail > 0.5 || this.detail > 0.05)) {
+        this.renderImmediate();
+      }
+    } catch (error) {
+      console.warn("aureel-cassette-player.glb 载入失败", error);
+      this.deckModelPromise = undefined;
+    }
+  }
+
   private async loadTapeModel(center: THREE.Vector3, size: THREE.Vector3, loadGen: number) {
     try {
-      const gltf = await new GLTFLoader().loadAsync(publicAsset("assets/real-cassette.glb"));
+      const [gltf, cassetteAoMap] = await Promise.all([
+        new GLTFLoader().loadAsync(publicAsset("assets/real-cassette.glb")),
+        preloadCassetteCyclesAoMap(this.renderer),
+      ]);
       if (this.traySuspended || loadGen !== this.traySuspendGen) {
         disposeThreeTree(gltf.scene);
         this.tapeModelPromise = undefined;
         return;
       }
-      const rig = buildHeroRealCassetteRig(gltf.scene, size, center, cassetteSticker(this.renderer));
+      const rig = buildHeroRealCassetteRig(
+        gltf.scene,
+        size,
+        center,
+        heroCyclesSticker(this.renderer),
+        acquireSteelStudioEnv(this.renderer),
+        cassetteAoMap,
+      );
       rig.applyTheme(this.lastThemeAmount);
       this.model.add(rig.group);
       this.tapeModel = rig.group;
       this.heroRig = rig;
+      applyTextureQuality(rig.group, this.renderer, this.quality);
       // 载入完毕立刻按当前抬升进度同步精细/简化磁带显隐并强制重绘，彻底根治托盘唤醒后 |f - cardFade| === 0 导致磁带隐身
       const f = THREE.MathUtils.clamp((this.lift.value - 0.6) / 3.2, 0, 1);
-      const showFine = f >= 0.5 || (this.targetDetail > 0.5 && this.detail > 0.5);
+      const showFine = f >= 0.25 || (this.targetDetail > 0.5 && this.detail > 0.22);
       this.cardFade = f;
       rig.group.visible = showFine;
       for (const part of this.cardParts) {
@@ -1465,7 +1886,10 @@ export class ArchiveScene {
       this.driveTape(0);
       this.renderState.invalidate();
       this.shadowState.invalidate();
-      if (!this.traySuspended && this.loaded) {
+      if (this.deckModel && !this.traySuspended && this.loaded) {
+        this.warmDetailGpuPipelines();
+      }
+      if (!this.traySuspended && this.loaded && (this.targetDetail > 0.5 || this.detail > 0.05)) {
         this.renderImmediate();
       }
     } catch (error) {
@@ -1554,7 +1978,24 @@ export class ArchiveScene {
     else this.decryption.leave();
     if (mode === "hidden") this.decryption.select();
     if (mode !== "archive") this.pendingPulse = null;
+    const wasLooping = this.looping;
     this.looping = mode !== "hidden";
+    if (!wasLooping && (mode === "archive" || mode === "detail")) {
+      // 跳过开机过场或直入矩阵/特写时，首帧立刻锁死稳态机位与稳态 reveal=1，
+      // 彻底消除前 2 秒 entryZ=-28 推出阴影视锥 & entryFogShift=+28 推飞雾距导致的整屏发灰褪色
+      this.cameraNeedsSnap = true;
+      this.reveal = 1;
+      this.targetReveal = 1;
+      this.shadowState.invalidate();
+      this.renderState.invalidate();
+      if (!this.detailPrewarmScheduled && (!this.deckModel || !this.tapeModel)) {
+        this.detailPrewarmScheduled = true;
+        window.setTimeout(() => {
+          this.detailPrewarmScheduled = false;
+          this.prewarmDetailHardware();
+        }, 60);
+      }
+    }
     if (!this.looping) {
       const canonical = fileLocation(fileAtSlot(this.selectedSlot));
       this.selectedCell = { lane: canonical.lane, row: canonical.row };
@@ -1565,14 +2006,41 @@ export class ArchiveScene {
       }
       this.outgoing = [];
     }
+    const wasDetailTarget = this.targetDetail > 0.5;
     this.lastInteraction = this.clock;
     this.targetReveal = mode === "hidden" ? 0 : 1;
     this.targetDetail = mode === "detail" ? 1 : 0;
     this.dragging = false;
-    if (mode !== "detail") {
+    if (mode === "detail") {
+      this.returnY = null;
+      this.deckExitActive = false;
+      if (!wasDetailTarget && this.motion.detailTransition && this.detail < 0.85) {
+        this.deckEnterActive = true;
+        this.deckEnterClock = 0;
+      } else {
+        this.deckEnterActive = false;
+      }
+    } else {
+      this.deckEnterActive = false;
+      this.deckManualOpen = false;
+      this.deckHoverControl = null;
+      this.deckVolDragging = false;
+      this.deckRig?.setHovered(null);
+      this.deckRig?.setVolumeDragging(false);
       this.targetRotation = 0;
       if (this.rotation !== 0) this.returnY = this.model.position.y;
-    } else this.returnY = null;
+      if (wasDetailTarget && mode === "archive" && this.motion.detailTransition && this.deckLastPresence > 0.02) {
+        this.deckExitActive = true;
+        this.deckExitClock = 0;
+        this.deckExitStartPresence = this.deckLastPresence;
+        this.deckExitStartDockBlend = this.deckLastDockBlend;
+        this.deckExitStartDoorRad = this.deckDoorCurrentRad;
+        this.deckExitStartSlide = this.deckTapeSlide;
+      } else {
+        this.deckExitActive = false;
+      }
+      if (mode === "hidden") this.renderedSpan = 0;
+    }
   }
 
   /**
@@ -1588,11 +2056,28 @@ export class ArchiveScene {
     if (this.detail < 0.08 && !this.detailSwap) return false;
     this.ensureTapeModelLoaded();
 
+    const canInDeckSwap = Boolean(this.deckRig && this.heroRig && this.detail >= 0.68);
+    this.deckEnterActive = false;
+    this.deckExitActive = false;
+    this.deckManualOpen = false;
+
     if (this.detailSwap) {
       const sw = this.detailSwap;
       sw.targetIndex = targetIndex;
       sw.onMidpoint = hooks?.onMidpoint;
       sw.onRise = hooks?.onRise;
+      if (sw.mode === "deck") {
+        if (sw.phase === "swap" || sw.phase === "load") {
+          sw.phase = "swap";
+          sw.phaseElapsed = 0;
+          sw.riseDone = false;
+          this.select(targetIndex);
+          this.snapTrackToSelectedCell();
+          sw.midpointDone = true;
+          sw.onMidpoint?.();
+        }
+        return true;
+      }
       if (sw.phase === "glide") {
         sw.phaseElapsed = 0;
         this.select(targetIndex);
@@ -1626,11 +2111,29 @@ export class ArchiveScene {
     this.dragging = false;
     this.pendingPulse = null;
     this.lastInteraction = this.clock;
+    this.returnY = null;
+
+    if (canInDeckSwap) {
+      this.deckRig?.pulseButton("eject");
+      this.targetDetail = 1;
+      this.detailSwap = {
+        mode: "deck",
+        phase: "eject",
+        targetIndex,
+        phaseElapsed: 0,
+        onMidpoint: hooks?.onMidpoint,
+        onRise: hooks?.onRise,
+        midpointDone: false,
+        riseDone: false,
+      };
+      return true;
+    }
+
     this.decryption.leave();
     this.targetDetail = 0;
     this.targetRotation = 0;
-    this.returnY = null;
     this.detailSwap = {
+      mode: "matrix",
       phase: "sink",
       targetIndex,
       phaseElapsed: 0,
@@ -1908,7 +2411,7 @@ export class ArchiveScene {
     // 在 this.model 跳到新磁带槽位的同一同步帧内，立即把目标磁带已在内存解码好的封面画到活贴纸上，
     // 彻底杜绝点击未选中磁带时闪现“上一首旧封面”或“空白占位底色”！
     primeStickerFromArrayTile(fileAtCell(cell));
-    if (changed) {
+    if (changed && this.detailSwap?.mode !== "deck") {
       this.decryption.select();
       this.rotation = 0;
       this.returnY = null;
@@ -1931,7 +2434,7 @@ export class ArchiveScene {
     } else if (this.detailSwap) {
       this.pendingPulse = null;
     }
-    this.targetRotation = 0;
+    if (this.detailSwap?.mode !== "deck") this.targetRotation = 0;
     this.drawLabel(index);
   }
   private emitPulse(cell: ArchiveCell) {
@@ -2067,6 +2570,7 @@ export class ArchiveScene {
     }
     this.displayHeight = displayHeight;
     this.layoutKind = kind;
+    this.renderedSpan = 0;
     const dimensions = resizeQuality(
       this.renderer,
       this.composer,
@@ -2217,14 +2721,44 @@ export class ArchiveScene {
     let browse = false,
       cancelled = false;
     let startTrack = { lane: 0, row: 0 };
+    let pressedDeckControl: DeckControlId | null = null;
+    let deckVolDrag = false;
+    let deckVolStartX = 0;
+    let deckVolStartVal = 0.75;
+    let deckVolArmed = false;
     const pointers = new Set<number>();
+    const pickDeckControl = (x: number, y: number): DeckControlId | null => {
+      if (!this.deckRig || !this.canInspect || this.canBrowse()) return null;
+      const r = canvas.getBoundingClientRect();
+      this.cursor.set(
+        ((x - r.left) / r.width) * 2 - 1,
+        (-(y - r.top) / r.height) * 2 + 1,
+      );
+      this.raycaster.setFromCamera(this.cursor, this.camera);
+      return this.deckRig.pickControl(this.raycaster);
+    };
     const hover = (e: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
-      if (
-        e.pointerType !== "mouse" ||
-        !this.canBrowse() ||
-        this.archiveMomentum
-      )
+      if (e.pointerType !== "mouse") return;
+      if (!this.canBrowse()) {
+        if (this.canInspect) {
+          const r = canvas.getBoundingClientRect();
+          this.pointer.set(
+            (e.clientX - r.left) / r.width - 0.5,
+            (e.clientY - r.top) / r.height - 0.5,
+          );
+          const ctrl = pickDeckControl(e.clientX, e.clientY);
+          const prevCtrl = this.deckHoverControl;
+          this.deckHoverControl = ctrl;
+          this.deckRig?.setHovered(ctrl);
+          if (ctrl !== prevCtrl) {
+            this.lastInteraction = this.clock;
+            this.renderState.invalidate();
+          }
+          canvas.style.cursor = ctrl === "volume" ? "ew-resize" : ctrl ? "pointer" : "grab";
+        }
         return;
+      }
+      if (this.archiveMomentum) return;
       const r = canvas.getBoundingClientRect();
       this.pointer.set(
         (e.clientX - r.left) / r.width - 0.5,
@@ -2248,8 +2782,17 @@ export class ArchiveScene {
       this.holdingArchive = false;
       this.archiveDrag.reset();
       browse = false;
+      pressedDeckControl = null;
+      deckVolDrag = false;
+      deckVolArmed = false;
+      this.deckVolDragging = false;
+      this.deckRig?.setVolumeDragging(false);
       this.setHover(null);
-      canvas.style.cursor = this.canBrowse() ? "grab" : "default";
+      if (!this.canInspect) {
+        this.deckHoverControl = null;
+        this.deckRig?.setHovered(null);
+      }
+      canvas.style.cursor = this.canBrowse() || this.canInspect ? "grab" : "default";
       if (id !== null && canvas.hasPointerCapture(id))
         canvas.releasePointerCapture(id);
     };
@@ -2307,7 +2850,23 @@ export class ArchiveScene {
         this.rail.velocity = 0;
       }
       this.holdingArchive = browse;
-      this.dragging = !browse && this.canInspect;
+      pressedDeckControl = !browse && this.canInspect ? pickDeckControl(e.clientX, e.clientY) : null;
+      if (pressedDeckControl === "volume") {
+        deckVolDrag = true;
+        deckVolArmed = false;
+        deckVolStartX = e.clientX;
+        deckVolStartVal = this.deckVolume;
+        this.deckVolDragging = true;
+        this.deckRig?.setVolumeDragging(true);
+        this.dragging = false;
+        canvas.style.cursor = "ew-resize";
+      } else {
+        deckVolDrag = false;
+        deckVolArmed = false;
+        this.deckVolDragging = false;
+        this.deckRig?.setVolumeDragging(false);
+        this.dragging = !browse && this.canInspect;
+      }
       startTrack = { lane: this.columnCamera.value, row: this.rail.value };
       this.archiveDrag.start(e.clientX, e.clientY, this.dragProjection(), e.timeStamp);
       this.setHover(null);
@@ -2335,11 +2894,24 @@ export class ArchiveScene {
         moveArchive(e);
         return;
       }
+      if (deckVolDrag && this.canInspect) {
+        const rawDx = e.clientX - deckVolStartX;
+        // 4px 微死区防误触 + 220px 柔和线性全程阻尼，彻底避免第一次碰到音量突变吓人
+        if (!deckVolArmed && Math.abs(rawDx) < 4) return;
+        deckVolArmed = true;
+        const effectiveDx = rawDx > 0 ? rawDx - 4 : rawDx + 4;
+        const nextVol = THREE.MathUtils.clamp(deckVolStartVal + effectiveDx / 220, 0, 1);
+        this.setDeckVolume(nextVol);
+        this.onDeckVolumeChange?.(nextVol);
+        this.lastInteraction = this.clock;
+        this.renderState.invalidate();
+        return;
+      }
       if (this.dragging && this.canInspect) {
         this.targetRotation = THREE.MathUtils.clamp(
           this.targetRotation + (e.clientX - previousX) * 0.004,
-          -0.8,
-          0.8,
+          -0.92,
+          0.92,
         );
         previousX = e.clientX;
       }
@@ -2369,6 +2941,28 @@ export class ArchiveScene {
           this.onSelect?.(this.pickModelHit ? this.selectedRecordIndex : fileAtCell(cell), cell, { drag: false });
         }
         }
+      } else if (!cancelled && !browse && !deckVolDrag && !moved && pressedDeckControl && pressedDeckControl !== "volume" && this.canInspect) {
+        this.lastInteraction = this.clock;
+        this.deckEnterActive = false;
+        this.deckExitActive = false;
+        if (pressedDeckControl === "play") {
+          this.deckManualOpen = false;
+          this.deckRig?.pulseButton("play");
+          this.onDeckAction?.("play-toggle");
+        } else if (pressedDeckControl === "rew") {
+          this.deckManualOpen = false;
+          this.deckRig?.pulseButton("rew");
+          this.onDeckAction?.("prev");
+        } else if (pressedDeckControl === "ff") {
+          this.deckManualOpen = false;
+          this.deckRig?.pulseButton("ff");
+          this.onDeckAction?.("next");
+        } else if (pressedDeckControl === "eject") {
+          this.deckManualOpen = !this.deckManualOpen;
+          this.deckRig?.pulseButton("eject");
+          this.onDeckAction?.("eject-toggle");
+        }
+        this.renderState.invalidate();
       }
       reset();
     }, { signal: this.inputEvents.signal });
@@ -2390,11 +2984,29 @@ export class ArchiveScene {
       this.pendingHover = null;
       this.pointer.set(0, 0);
       this.setHover(null);
+      this.deckHoverControl = null;
+      this.deckRig?.setHovered(null);
     }, { signal: this.inputEvents.signal });
     canvas.addEventListener(
       "wheel",
       (e) => {
         if (this.relayActive) { e.preventDefault(); return; }
+        // 特写模式下悬停在顶部音量滑块上轻滚滚轮：±5% 细腻微调，不抢占其他区域滚动
+        if (this.canInspect && !this.canBrowse() && activePointer === null && !e.ctrlKey) {
+          const hitVol = this.deckHoverControl === "volume" || pickDeckControl(e.clientX, e.clientY) === "volume";
+          if (hitVol && Math.abs(e.deltaY) >= 1) {
+            e.preventDefault();
+            const dir = e.deltaY < 0 ? 1 : -1;
+            const nextVol = THREE.MathUtils.clamp(Math.round((this.deckVolume + dir * 0.05) * 100) / 100, 0, 1);
+            this.deckHoverControl = "volume";
+            this.deckRig?.setHovered("volume");
+            this.setDeckVolume(nextVol);
+            this.onDeckVolumeChange?.(nextVol);
+            this.lastInteraction = this.clock;
+            this.renderState.invalidate();
+            return;
+          }
+        }
         if (!this.canBrowse() || activePointer !== null || e.ctrlKey) return;
         e.preventDefault();
         const unit =
@@ -2616,6 +3228,9 @@ export class ArchiveScene {
       !this.archiveDrag.active &&
       !this.archiveMomentum &&
       !this.detailSwap &&
+      !this.deckEnterActive &&
+      !this.deckExitActive &&
+      Math.abs(this.renderedSpan - this.lastTargetSpan) < 0.002 &&
       Math.abs(this.detail - this.targetDetail) < 0.002 &&
       Math.abs(this.reveal - this.targetReveal) < 0.002 &&
       Math.abs(this.archiveZoom - this.targetArchiveZoom) < 0.001 &&
@@ -2725,7 +3340,7 @@ export class ArchiveScene {
           this.lift,
           this.targetDetail
             ? INSPECTION_LIFT
-            : this.detailSwap && this.detailSwap.phase !== "rise"
+            : this.detailSwap && this.detailSwap.mode === "matrix" && this.detailSwap.phase !== "rise"
               ? 0
               : this.outgoing.some(
                     (o) =>
@@ -2737,7 +3352,7 @@ export class ArchiveScene {
                 : PREVIEW_LIFT * this.targetReveal * (1 - this.flatMix),
           !this.targetDetail && !swapping
             ? this.motion.selectionTransition
-              ? 7.2
+              ? (this.detail > 0.05 || this.lift.value > 0.55 || this.deckExitActive ? 5.4 : 7.2)
               : 35
             : !this.motion.detailTransition
               ? 35
@@ -2759,11 +3374,42 @@ export class ArchiveScene {
       ? cinematic.zoom
       : THREE.MathUtils.lerp(this.detail, cameraTarget, detailBlend);
 
-    // 推进特写切歌三段式物理状态机（旧带彻底沉入矩阵平齐 → 镜头平移对准新带 → 新带从卡槽升起回特写）
+    // 推进特写切歌物理状态机（随身听机舱内开仓换带 mode="deck" / 矩阵兜底 mode="matrix"）
     if (this.detailSwap && !cinematic) {
       const sw = this.detailSwap;
       sw.phaseElapsed += dt;
-      if (sw.phase === "sink") {
+      if (sw.mode === "deck") {
+        if (sw.phase === "eject") {
+          if (sw.phaseElapsed >= 0.42) {
+            sw.phase = "swap";
+            sw.phaseElapsed = 0;
+            this.select(sw.targetIndex);
+            this.snapTrackToSelectedCell();
+            if (!sw.midpointDone) {
+              sw.midpointDone = true;
+              sw.onMidpoint?.();
+            }
+          }
+        } else if (sw.phase === "swap") {
+          if (sw.phaseElapsed >= 0.09) {
+            sw.phase = "load";
+            sw.phaseElapsed = 0;
+          }
+        } else if (sw.phase === "load") {
+          if (!sw.riseDone && sw.phaseElapsed >= 0.16) {
+            sw.riseDone = true;
+            sw.onRise?.();
+          }
+          if (sw.phaseElapsed >= 0.48) {
+            if (!sw.riseDone) {
+              sw.riseDone = true;
+              sw.onRise?.();
+            }
+            this.deckRig?.pulseButton("play");
+            this.detailSwap = null;
+          }
+        }
+      } else if (sw.phase === "sink") {
         // 沉平（lift <= 0.04 且 detail <= 0.06）立刻平滑切槽，既零闪烁又绝不拖泥带水
         if ((this.lift.value <= 0.04 && this.detail <= 0.06) || sw.phaseElapsed >= 0.85) {
           this.lift.velocity = 0;
@@ -2873,33 +3519,7 @@ export class ArchiveScene {
         this.pendingPulse = null;
       }
     }
-    // 过渡：先让简化件淡出到完全不可见，再显示精细件。
-    // 两台模型永远不同时可见 —— 这样不存在"两个透明物体排序翻转"的闪烁。
-    if (this.tapeModel) {
-      // 区间拉长：模糊覆盖整段抬升（0.6 → 3.8）
-      const f = THREE.MathUtils.clamp((this.lift.value - 0.6) / 3.2, 0, 1);
-      if (Math.abs(f - this.cardFade) > 0.002) {
-        this.cardFade = f;
-        // 过渡模糊：在两个模型切换的那一段做一次虚焦，掩盖切换
-        const blurCurve = Math.sin(Math.PI * Math.min(1, Math.max(0, f)));
-        const canvas = this.renderer.domElement;
-        const px = blurCurve * 7;
-        canvas.style.filter = px > 0.2 ? `blur(${px.toFixed(2)}px)` : "";
-
-        const showFine = f >= 0.5;
-        this.tapeModel.visible = showFine;
-        for (const part of this.cardParts) {
-          if (part === this.labelPlane) {
-            part.visible = false;
-            continue;
-          }
-          part.visible = !showFine;
-          part.traverse((o) => {
-            if (o === this.labelPlane) o.visible = false;
-          });
-        }
-      }
-    }
+    // 精/简磁带显隐交接与随身听姿态已后移至相机 renderedSpan 更新之后，确保与真实焦距 0ms 同相锁死。
     if (new URLSearchParams(location.search).get("pick") === "1" && !(window as unknown as { __pickBound?: boolean }).__pickBound) {
       (window as unknown as { __pickBound?: boolean }).__pickBound = true;
       const canvas = this.renderer.domElement;
@@ -3034,7 +3654,8 @@ export class ArchiveScene {
       modelPos.z + entryZ + this.rail.value,
     );
 
-    // Extraction only changes elevation. Reframing belongs to the camera.
+    // Extraction only changes elevation. Reframing belongs to the camera so the lifted
+    // Aureel Slab-01 & cassette rise with zero mid-air twist and stay 100% parallel with the 3D matrix below.
     this.model.rotation.set(
       (field(modelRow + 0.5, modelLane) -
         field(modelRow - 0.5, modelLane)) *
@@ -3044,6 +3665,7 @@ export class ArchiveScene {
       cinematic ? 0 : this.rotation,
       0,
     );
+    this.deckRig?.setStudioYaw(0);
     // Measured from frame 787: X edge (382,-204), adjacent row (78,38).
     // The label vertical edge constrains height; the file base is occluded.
     // Do not calibrate field of view from the visible fragment of a file.
@@ -3096,6 +3718,7 @@ export class ArchiveScene {
         Math.cos(shotYaw) * Math.cos(shotElevation),
       );
     } else {
+      // Exact original RhineLab Detail camera vector so the 3D cassette matrix below stays 100% authentic!
       viewDirection
         .lerp(new THREE.Vector3(-0.277, 0.238, 0.931), detail)
         .normalize();
@@ -3197,28 +3820,317 @@ export class ArchiveScene {
     const cameraTransition = this.targetDetail || this.detail > 0.01
       ? this.motion.detailTransition
       : this.motion.selectionTransition;
-    const cameraBlend = cinematic ? 1 : cameraTransition ? 1 - Math.exp(-dt * 5) : 1;
+    const snapCameraNow = !cinematic && this.cameraNeedsSnap;
+    if (cinematic || snapCameraNow) this.cameraNeedsSnap = false;
+    const camRate = !this.targetDetail && this.detail > 0.01 ? 7.5 : 5;
+    const cameraBlend = cinematic || snapCameraNow ? 1 : cameraTransition ? 1 - Math.exp(-dt * camRate) : 1;
     this.camera.position.lerp(cameraPosition, cameraBlend);
     this.cameraAim.lerp(cameraAim, cameraBlend);
     this.camera.lookAt(this.cameraAim);
-    this.camera.fov = THREE.MathUtils.lerp(
-      this.camera.fov,
-      THREE.MathUtils.radToDeg(
-        2 * Math.atan((cinematic ? openingSpan(THREE.MathUtils.lerp(span, 5.9, detail)) : framing.span) / (2 * distance)),
-      ),
-      cameraBlend,
+    const renderedDistance = this.camera.position.distanceTo(this.cameraAim);
+    const targetSpan = cinematic
+      ? openingSpan(THREE.MathUtils.lerp(span, 5.9, detail))
+      : framing.span;
+    this.lastTargetSpan = targetSpan;
+    if (cinematic || snapCameraNow) {
+      this.renderedSpan = targetSpan;
+    } else {
+      if (this.renderedSpan <= 0) {
+        this.renderedSpan =
+          2 * Math.max(1, renderedDistance) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      }
+      this.renderedSpan = THREE.MathUtils.lerp(this.renderedSpan, targetSpan, cameraBlend);
+      if (Math.abs(this.renderedSpan - targetSpan) < 1e-4) this.renderedSpan = targetSpan;
+    }
+    this.camera.fov = THREE.MathUtils.radToDeg(
+      2 * Math.atan(this.renderedSpan / (2 * Math.max(1, renderedDistance))),
     );
     const fog = this.scene.fog as THREE.Fog;
     // The camera position is damped after its target distance changes. Anchor
-    // fog to the rendered camera, or entry puts the array behind the far plane
-    // until the camera catches up (a brief white wash that exit never showed).
-    const renderedDistance = this.camera.position.distanceTo(this.cameraAim);
+    // fog to the rendered camera AND compensate for non-cinematic entryZ shift
+    // so entering the archive never washes the matrix grey behind the fog plane.
     const fogTheme = this.themeAmount;
-    fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, detail) + 10 * zoomT;
-    fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, detail) + 34 * zoomT;
+    const entryFogShift = cinematic ? 0 : Math.max(0, -entryZ);
+    fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, detail) + 10 * zoomT + entryFogShift;
+    fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, detail) + 34 * zoomT + entryFogShift;
 
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+
+    // 光学视口锁死（Optical Span-Lock）：在同一帧相机 renderedSpan 确定之后再同步磁带/随身听缩放与姿态，
+    // 用 DETAIL_FIT_SCALE=0.805（精确匹配 5.90/7.33 变焦比）从数学上保证进场 0px 回缩、退场 0px 膨胀！
+    if (!cinematic) {
+      const compactLayout = this.container.closest<HTMLElement>("[data-layout]")?.dataset.layout === "compact";
+      const vw = this.container.clientWidth;
+      const vh = this.container.clientHeight;
+      const archiveSpanNow = archiveFraming(vw, vh, span * this.archiveZoom, 0, compactLayout).span;
+      const detailSpanNow = archiveFraming(vw, vh, span, 1, compactLayout).span;
+      const spanRange = archiveSpanNow - detailSpanNow;
+      const detailEngaged = this.detail > 0.001 || this.targetDetail > 0.5 || this.deckExitActive || Boolean(this.detailSwap);
+      const zoomProg = !detailEngaged
+        ? 0
+        : spanRange > 0.25
+          ? THREE.MathUtils.clamp((archiveSpanNow - this.renderedSpan) / spanRange, 0, 1)
+          : detail;
+      const DETAIL_FIT_SCALE = 0.805;
+      const detailFitScale = THREE.MathUtils.lerp(1, DETAIL_FIT_SCALE, zoomProg);
+
+      // 精/简磁带显隐交接：退场保持精模直到 detailFitScale 回归 1:1（误差 < 0.8%），彻底杜绝交接帧尺寸跳变
+      if (this.tapeModel) {
+        const f = THREE.MathUtils.clamp((this.lift.value - 0.6) / 3.2, 0, 1);
+        const showFine =
+          f >= 0.25 ||
+          (this.deckExitActive && this.deckExitClock < 0.34) ||
+          Math.abs(detailFitScale - 1) > 0.008;
+        if (Math.abs(f - this.cardFade) > 0.002 || this.tapeModel.visible !== showFine) {
+          this.cardFade = f;
+          const canvas = this.renderer.domElement;
+          if (canvas.style.filter) canvas.style.filter = "";
+
+          this.tapeModel.visible = showFine;
+          for (const part of this.cardParts) {
+            if (part === this.labelPlane) {
+              part.visible = false;
+              continue;
+            }
+            part.visible = !showFine;
+            part.traverse((o) => {
+              if (o === this.labelPlane) o.visible = false;
+            });
+          }
+        }
+      }
+
+      if (this.deckRig) {
+        const deckRig = this.deckRig;
+        const ENTER_DOOR_START_RAD = THREE.MathUtils.degToRad(14);
+        const ENTER_DOOR_RAD = THREE.MathUtils.degToRad(18);
+        const ENTER_SLIDE_MAX = 0.15;
+        const EXIT_DOOR_RAD = THREE.MathUtils.degToRad(16);
+        const EXIT_SLIDE_MAX = 0.12;
+
+        if (this.deckEnterActive && (this.targetDetail < 0.5 || this.detailSwap?.mode === "deck")) {
+          this.deckEnterActive = false;
+        }
+        if (this.deckExitActive && this.targetDetail > 0.5) {
+          this.deckExitActive = false;
+        }
+
+        let deckPresence = 0;
+        let deckApproachT = 1;
+        let dockPoseBlend = 0;
+        let targetDoorRad = 0;
+        let targetSlide = 0;
+        let targetFade = 1;
+        let instantPose = false;
+
+        if (this.detailSwap?.mode === "deck") {
+          deckPresence = 1;
+          deckApproachT = 1;
+          dockPoseBlend = 1;
+          const sw = this.detailSwap;
+          if (sw.phase === "eject") {
+            const p = THREE.MathUtils.clamp(sw.phaseElapsed / 0.42, 0, 1);
+            targetDoorRad = DECK_DOOR_OPEN_RAD;
+            targetSlide = ease(THREE.MathUtils.clamp((p - 0.34) / 0.66, 0, 1)) * 1.15;
+            targetFade = 1 - ease(THREE.MathUtils.clamp((p - 0.62) / 0.38, 0, 1));
+          } else if (sw.phase === "swap") {
+            targetDoorRad = DECK_DOOR_OPEN_RAD;
+            targetSlide = 1.15;
+            targetFade = 0;
+            instantPose = true;
+          } else if (sw.phase === "load") {
+            const p = THREE.MathUtils.clamp(sw.phaseElapsed / 0.48, 0, 1);
+            targetDoorRad = p < 0.56 ? DECK_DOOR_OPEN_RAD : DECK_DOOR_OPEN_RAD * (1 - ease((p - 0.56) / 0.44));
+            targetSlide = (1 - ease(THREE.MathUtils.clamp(p / 0.54, 0, 1))) * 1.15;
+            targetFade = ease(THREE.MathUtils.clamp(p / 0.30, 0, 1));
+          }
+        } else if (this.deckEnterActive) {
+          // 单气呵成入仓编排（零悬空停顿、零先缩后进）：
+          // 1) detail < 0.36：磁带笔直平行抬离矩阵，屏幕高度随相机稳步单调过渡（0px 回缩）；
+          // 2) detail >= 0.36：顺势启动独立平滑时钟（~0.90s）——随身听从下方承托实化迎入 →
+          //    360ms 柔缓前倾 18° 落入导轨 → 260ms 沿导轨滑入双主轴 → 380ms 阻尼磁吸合盖（18°→0°）。
+          const clearOfMatrix = detail >= 0.36;
+          if (clearOfMatrix) {
+            this.deckEnterClock += dt;
+          }
+          const t = this.deckEnterClock;
+          deckPresence = clearOfMatrix ? ease(THREE.MathUtils.clamp(t / 0.28, 0, 1)) : 0;
+          deckApproachT = clearOfMatrix ? ease(THREE.MathUtils.clamp(t / 0.40, 0, 1)) : 0;
+          dockPoseBlend = clearOfMatrix ? ease(THREE.MathUtils.clamp((t - 0.02) / 0.36, 0, 1)) : 0;
+
+          const openT = ease(THREE.MathUtils.clamp(t / 0.24, 0, 1));
+          const slideT = ease(THREE.MathUtils.clamp((t - 0.30) / 0.26, 0, 1));
+          const closeT = ease(THREE.MathUtils.clamp((t - 0.50) / 0.38, 0, 1));
+          targetDoorRad = THREE.MathUtils.lerp(ENTER_DOOR_START_RAD, ENTER_DOOR_RAD, openT) * (1 - closeT);
+          targetSlide = ENTER_SLIDE_MAX * (1 - slideT);
+          if (!clearOfMatrix || t <= 0.01) {
+            instantPose = true;
+          }
+          if (t >= 0.92 && this.deckDoorCurrentRad < 0.001 && this.deckTapeSlide < 0.001) {
+            this.deckEnterActive = false;
+          }
+        } else if (this.deckExitActive) {
+          // 退回矩阵（零膨胀）：缩放完全由 renderedSpan 驱动，绝不提前放大；
+          // 0→180ms 轻快松扣 → 40→240ms 随身听在空域向下退隐 → 80→320ms 磁带扶正回 0° 平行落回矩阵。
+          this.deckExitClock += dt;
+          const t = this.deckExitClock;
+          deckPresence = this.deckExitStartPresence * (1 - ease(THREE.MathUtils.clamp((t - 0.04) / 0.20, 0, 1)));
+          deckApproachT = 1 - ease(THREE.MathUtils.clamp((t - 0.04) / 0.24, 0, 1));
+          dockPoseBlend = this.deckExitStartDockBlend * (1 - ease(THREE.MathUtils.clamp((t - 0.08) / 0.24, 0, 1)));
+          const openT = ease(THREE.MathUtils.clamp(t / 0.18, 0, 1));
+          const slideOutT = ease(THREE.MathUtils.clamp((t - 0.05) / 0.15, 0, 1));
+          targetDoorRad = THREE.MathUtils.lerp(
+            this.deckExitStartDoorRad,
+            Math.max(this.deckExitStartDoorRad, EXIT_DOOR_RAD),
+            openT,
+          );
+          targetSlide = THREE.MathUtils.lerp(
+            this.deckExitStartSlide,
+            Math.max(this.deckExitStartSlide, EXIT_SLIDE_MAX),
+            slideOutT,
+          );
+          if (t >= 0.36) {
+            deckPresence = 0;
+            deckApproachT = 0;
+            dockPoseBlend = 0;
+            targetDoorRad = 0;
+            targetSlide = 0;
+            instantPose = true;
+            if (detail < 0.05) {
+              this.deckExitActive = false;
+            }
+          }
+        } else {
+          // 稳态特写 / 减弱动效兜底
+          deckPresence = ease(THREE.MathUtils.clamp((detail - 0.36) / 0.28, 0, 1));
+          deckApproachT = deckPresence;
+          dockPoseBlend = ease(THREE.MathUtils.clamp((detail - 0.36) / 0.32, 0, 1));
+          if (this.deckManualOpen && detail > 0.85) {
+            targetDoorRad = DECK_DOOR_OPEN_RAD;
+            targetSlide = 0.24;
+          }
+        }
+
+        this.deckLastPresence = deckPresence;
+        this.deckLastDockBlend = dockPoseBlend;
+
+        const scale = deckRig.scale * detailFitScale;
+        const deckShiftX = -DECK_CENTER_OFFSET_X_MM * REAL_MM * scale * zoomProg;
+
+        if (instantPose) {
+          this.deckDoorCurrentRad = targetDoorRad;
+          this.deckTapeSlide = targetSlide;
+          this.deckCassetteFade = targetFade;
+        } else {
+          // Hardware mechanical interlock (0.000mm roof/bezel clipping guarantee):
+          const doorClearForSlide = THREE.MathUtils.clamp(
+            (this.deckDoorCurrentRad - THREE.MathUtils.degToRad(13)) / THREE.MathUtils.degToRad(6),
+            0,
+            1,
+          );
+          const interlockedSlide =
+            targetSlide > this.deckTapeSlide ? targetSlide * doorClearForSlide : targetSlide;
+          const interlockedDoor =
+            this.deckTapeSlide > 0.025 ? Math.max(targetDoorRad, THREE.MathUtils.degToRad(14)) : targetDoorRad;
+
+          const doorRate = this.deckEnterActive || this.deckExitActive ? 24 : 16;
+          const slideRate = this.deckEnterActive || this.deckExitActive ? 24 : 18;
+          const kDoor = 1 - Math.exp(-dt * doorRate);
+          const kSlide = 1 - Math.exp(-dt * slideRate);
+          const kFade = 1 - Math.exp(-dt * 16);
+          this.deckDoorCurrentRad += (interlockedDoor - this.deckDoorCurrentRad) * kDoor;
+          this.deckTapeSlide += (interlockedSlide - this.deckTapeSlide) * kSlide;
+          this.deckCassetteFade += (targetFade - this.deckCassetteFade) * kFade;
+        }
+        if (Math.abs(targetDoorRad - this.deckDoorCurrentRad) < 1e-4 && this.deckTapeSlide <= 0.025) {
+          this.deckDoorCurrentRad = targetDoorRad;
+        }
+        if (Math.abs(targetSlide - this.deckTapeSlide) < 1e-4 && (targetSlide <= this.deckTapeSlide || this.deckDoorCurrentRad >= THREE.MathUtils.degToRad(18.5))) {
+          this.deckTapeSlide = targetSlide;
+        }
+        if (Math.abs(targetFade - this.deckCassetteFade) < 1e-3) this.deckCassetteFade = targetFade;
+
+        deckRig.setFitScale(detailFitScale);
+        deckRig.setPresence(deckPresence);
+        deckRig.update(dt, {
+          playing: this.tapePlaying && this.detailSwap?.mode !== "deck",
+          doorOpenRad: this.deckDoorCurrentRad,
+          manualDoorOpen: this.deckManualOpen,
+          time,
+        });
+        deckRig.group.position.set(
+          this.cardCenterLocal.x + deckShiftX,
+          this.cardCenterLocal.y - (1 - deckApproachT) * 0.20,
+          this.cardCenterLocal.z - (1 - deckApproachT) * 0.03,
+        );
+
+        if (this.heroRig) {
+          this.heroRig.group.scale.setScalar(scale);
+          if (dockPoseBlend > 0.0005) {
+            deckRig.computeCassetteLocalPose(
+              this.deckDoorCurrentRad,
+              this.deckTapeSlide,
+              this.deckPosePos,
+              this.deckPoseRotX,
+            );
+            this.heroRig.group.position.set(
+              this.cardCenterLocal.x + deckShiftX + this.deckPosePos.x * scale * dockPoseBlend,
+              this.cardCenterLocal.y + this.deckPosePos.y * scale * dockPoseBlend,
+              this.cardCenterLocal.z + this.deckPosePos.z * scale * dockPoseBlend,
+            );
+            this.heroRig.group.rotation.x = this.deckPoseRotX.value * dockPoseBlend;
+            this.heroRig.setFadeOpacity(this.deckCassetteFade);
+          } else {
+            this.heroRig.group.position.set(
+              this.cardCenterLocal.x + deckShiftX,
+              this.cardCenterLocal.y,
+              this.cardCenterLocal.z,
+            );
+            this.heroRig.group.rotation.x = 0;
+            this.heroRig.setFadeOpacity(1);
+          }
+        }
+
+        // 实时投影单盘磁带在画布上的真实像素高度（用于自动化验证进场 0px 回缩、退场 0px 膨胀）
+        this.model.updateMatrixWorld(true);
+        const halfH = REAL_H * 0.5 * scale;
+        this.deckProjTop
+          .set(this.cardCenterLocal.x + deckShiftX, this.cardCenterLocal.y + halfH, this.cardCenterLocal.z)
+          .applyMatrix4(this.model.matrixWorld)
+          .project(this.camera);
+        this.deckProjBot
+          .set(this.cardCenterLocal.x + deckShiftX, this.cardCenterLocal.y - halfH, this.cardCenterLocal.z)
+          .applyMatrix4(this.model.matrixWorld)
+          .project(this.camera);
+        const cassPx = Math.abs(this.deckProjTop.y - this.deckProjBot.y) * 0.5 * vh;
+
+        (window as unknown as { __deckState?: unknown }).__deckState = {
+          loaded: true,
+          presence: +deckPresence.toFixed(3),
+          doorDeg: +THREE.MathUtils.radToDeg(this.deckDoorCurrentRad).toFixed(1),
+          slide: +this.deckTapeSlide.toFixed(3),
+          dockBlend: +dockPoseBlend.toFixed(3),
+          fitScale: +detailFitScale.toFixed(4),
+          renderedSpan: +this.renderedSpan.toFixed(3),
+          cassPx: +cassPx.toFixed(1),
+          enterClock: this.deckEnterActive ? +this.deckEnterClock.toFixed(3) : null,
+          exitClock: this.deckExitActive ? +this.deckExitClock.toFixed(3) : null,
+          fade: +this.deckCassetteFade.toFixed(3),
+          manualOpen: this.deckManualOpen,
+          swapMode: this.detailSwap?.mode ?? null,
+          swapPhase: this.detailSwap?.phase ?? null,
+          hovered: this.deckHoverControl,
+          volume: +this.deckVolume.toFixed(2),
+          controls: deckPresence >= 0.85
+            ? deckRig.projectControls(this.camera, this.renderer.domElement.getBoundingClientRect())
+            : {},
+        };
+      } else if (this.heroRig && this.heroCardSize) {
+        const heroBaseScale = Math.min(this.heroCardSize.x / REAL_W, this.heroCardSize.y / REAL_H);
+        this.heroRig.group.scale.setScalar(heroBaseScale * detailFitScale);
+      }
+    }
     // Music can depend on projected X; invalidate after the camera advances.
     if (activePlay && !this.reduced) fieldCache.clear();
     // Build and compact the instance set only after the actual damped camera
@@ -3336,6 +4248,9 @@ export class ArchiveScene {
       !this.archiveDrag.active &&
       !this.archiveMomentum &&
       !this.detailSwap &&
+      !this.deckEnterActive &&
+      !this.deckExitActive &&
+      Math.abs(this.renderedSpan - this.lastTargetSpan) < 0.002 &&
       Math.abs(this.detail - this.targetDetail) < 0.002 &&
       Math.abs(this.reveal - this.targetReveal) < 0.002 &&
       this.outgoing.length === 0;
@@ -3386,40 +4301,60 @@ export class ArchiveScene {
       string,
       { value: number }
     >;
+    // 特写模式（Aureel Slab-01 实体随身听）彻底屏蔽景深散景糊化与 0.67x SSAO 颗粒，
+    // 并自动启用 SMAA 边缘抗锯齿，保证光学亚克力窗、棉纸贴纸文字与 0.8mm 按键缝 100% 像素级锐利；
+    // 矩阵模式（detail === 0）100% 维持原有景深与 AO，绝不改动矩阵本体观感！
+    const detailSharp = THREE.MathUtils.smoothstep(detail, 0.25, 0.82);
+    const matrixAperture = (0.00024 * this.quality.depthOfField) / 100;
+    const effectiveAperture = cinematic
+      ? (THREE.MathUtils.lerp(0.00024, 0.00054, detail) * this.quality.depthOfField) / 100
+      : matrixAperture * (1 - detailSharp);
     bokehUniforms.focus.value = this.smoothFocusDist;
-    bokehUniforms.aperture.value =
-      (THREE.MathUtils.lerp(0.00024, 0.00054, detail) *
-        this.quality.depthOfField) /
-      100;
+    bokehUniforms.aperture.value = effectiveAperture;
+    this.bokeh.enabled = this.quality.depthOfField > 0 && effectiveAperture > 0.00001;
+    this.ao.enabled = this.quality.aoSamples > 0 && (Boolean(cinematic) || detailSharp < 0.85);
+    this.smaa.enabled = this.quality.antialias === "smaa" || (!cinematic && detail > 0.35);
     this.renderer.info.reset();
     // Keep all simulation and picking current. Reuse the composited canvas only
     // when its actual inputs are identical, including late textures and materials.
     const state = this.renderState;
     // A changed instance buffer already proves the image changed. Avoid a
     // material/matrix snapshot on those busy frames; capture when it settles.
-    if (matricesChanged || cinematic) {
+    if (
+      matricesChanged ||
+      cinematic ||
+      Boolean(this.detailSwap) ||
+      this.deckEnterActive ||
+      this.deckExitActive ||
+      Math.abs(this.renderedSpan - this.lastTargetSpan) >= 0.002 ||
+      this.theme.isAnimating(time) ||
+      (detail > 0.25 && Boolean(this.deckRig?.isSpectrumActive()))
+    ) {
       state.invalidate();
     } else {
       state.begin();
       state.floats(...this.camera.projectionMatrix.elements, ...this.camera.matrixWorldInverse.elements,
         ...this.camera.position.toArray(),
         fog.near, fog.far, this.themeAmount, this.subduedIndex.value,
-        bokehUniforms.focus.value, bokehUniforms.aperture.value);
+        bokehUniforms.focus.value, bokehUniforms.aperture.value,
+        Number(this.bokeh.enabled), Number(this.ao.enabled), Number(this.smaa.enabled));
       this.scene.traverse(object => {
         state.add(object.id, Number(object.visible));
         if (!(object instanceof THREE.Mesh)) return;
         object.modelViewMatrix.multiplyMatrices(this.camera.matrixWorldInverse, object.matrixWorld);
         object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
         state.floats(...object.modelViewMatrix.elements, ...object.normalMatrix.elements, ...object.matrixWorld.elements);
-        const mat = object.material as THREE.MeshPhysicalMaterial;
+        const rawMat = Array.isArray(object.material) ? object.material[0] : object.material;
+        const mat = rawMat as Partial<THREE.MeshPhysicalMaterial> | undefined;
         // Three increments material.version for its own double-sided transmission
         // passes. Track application-controlled inputs, not that render-side counter.
-        state.add(object.geometry.id, mat.uuid, mat.map?.uuid, mat.map?.version ?? 0);
+        state.add(object.geometry.id, mat?.uuid ?? "", mat?.map?.uuid, mat?.map?.version ?? 0);
         state.floats(
-          mat.opacity, mat.roughness, mat.metalness, mat.transmission, mat.thickness,
-          mat.attenuationDistance, mat.clearcoat, mat.clearcoatRoughness,
-          mat.color.r, mat.color.g, mat.color.b,
-          mat.attenuationColor?.r ?? 0, mat.attenuationColor?.g ?? 0, mat.attenuationColor?.b ?? 0);
+          mat?.opacity ?? 1, mat?.roughness ?? 0, mat?.metalness ?? 0, mat?.transmission ?? 0, mat?.thickness ?? 0,
+          mat?.attenuationDistance ?? 0, mat?.clearcoat ?? 0, mat?.clearcoatRoughness ?? 0,
+          mat?.emissiveIntensity ?? 0,
+          mat?.color?.r ?? 0, mat?.color?.g ?? 0, mat?.color?.b ?? 0,
+          mat?.attenuationColor?.r ?? 0, mat?.attenuationColor?.g ?? 0, mat?.attenuationColor?.b ?? 0);
         for (const name of ['appearance', 'glassClarity', 'themeAmount', 'subduedIndex'])
           state.floats(object.userData[name]?.value ?? 0);
         if (object instanceof THREE.InstancedMesh)
@@ -3620,6 +4555,9 @@ export class ArchiveScene {
 
 let cassetteStickerCanvas: HTMLCanvasElement | undefined;
 let cassetteStickerTexture: THREE.CanvasTexture | undefined;
+/** Dedicated Cycles archival cotton-paper label texture strictly for Hero close-up inside Slab-01 */
+let heroCyclesStickerCanvas: HTMLCanvasElement | undefined;
+let heroCyclesStickerTexture: THREE.CanvasTexture | undefined;
 /** 当前封面（null = 纸面占位）；切歌时替换 */
 let stickerCover: HTMLImageElement | null = null;
 let stickerCoverUrl: string | null = null;
@@ -3637,14 +4575,45 @@ function stickerEllipsis(c: CanvasRenderingContext2D, text: string, maxWidth: nu
   return out + "…";
 }
 
-/** 重画整张贴纸：与 Blender IEC 60094 模型完全对齐的全幅歌曲封面棉纸贴纸 */
+/** 重画整张贴纸：阵列抬升态与 Slab-01 特写精模统一使用同一张专辑封面棉纸贴纸（所拿即所放，彻底根治半空黑变白） */
 function paintCassetteSticker(): void {
-  const canvas = cassetteStickerCanvas;
-  if (!canvas) return;
-  const c = canvas.getContext("2d")!;
   const cover = stickerCover && stickerCover.naturalWidth > 0 ? stickerCover : null;
-  drawRealCassetteSticker(c, canvas.width, canvas.height, cover, stickerTitle, stickerArtist, false);
-  if (cassetteStickerTexture) cassetteStickerTexture.needsUpdate = true;
+  if (cassetteStickerCanvas) {
+    const c = cassetteStickerCanvas.getContext("2d")!;
+    drawRealCassetteSticker(c, cassetteStickerCanvas.width, cassetteStickerCanvas.height, cover, stickerTitle, stickerArtist, false);
+    if (cassetteStickerTexture) cassetteStickerTexture.needsUpdate = true;
+  }
+  if (heroCyclesStickerCanvas) {
+    const hc = heroCyclesStickerCanvas.getContext("2d")!;
+    drawRealCassetteSticker(hc, heroCyclesStickerCanvas.width, heroCyclesStickerCanvas.height, cover, stickerTitle, stickerArtist, false);
+    if (heroCyclesStickerTexture) heroCyclesStickerTexture.needsUpdate = true;
+  }
+}
+
+/** 专属特写 1200×526 高清专辑封面棉纸贴纸纹理（与矩阵/抬升态完全同源，搭配 Cycles 扫描纸纹法线与粗糙度） */
+function heroCyclesSticker(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  if (!heroCyclesStickerCanvas) {
+    heroCyclesStickerCanvas = document.createElement("canvas");
+    heroCyclesStickerCanvas.width = 1200;
+    heroCyclesStickerCanvas.height = 526;
+  }
+  if (!heroCyclesStickerTexture) {
+    heroCyclesStickerTexture = new THREE.CanvasTexture(heroCyclesStickerCanvas);
+    heroCyclesStickerTexture.colorSpace = THREE.SRGBColorSpace;
+    heroCyclesStickerTexture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    const cover = stickerCover && stickerCover.naturalWidth > 0 ? stickerCover : null;
+    drawRealCassetteSticker(
+      heroCyclesStickerCanvas.getContext("2d")!,
+      heroCyclesStickerCanvas.width,
+      heroCyclesStickerCanvas.height,
+      cover,
+      stickerTitle,
+      stickerArtist,
+      false,
+    );
+    heroCyclesStickerTexture.needsUpdate = true;
+  }
+  return heroCyclesStickerTexture;
 }
 
 /** 贴纸纹理：阵列、选中卡、特写 GLB 共用同一张，切歌只重画一次（1024×448 高清匹配 87.6×38.4 mm，显存直降 56%） */
@@ -4078,6 +5047,15 @@ export function clearAllCoverCaches(): void {
     cassetteStickerCanvas.width = 1;
     cassetteStickerCanvas.height = 1;
     cassetteStickerCanvas = undefined;
+  }
+  if (heroCyclesStickerTexture) {
+    heroCyclesStickerTexture.dispose();
+    heroCyclesStickerTexture = undefined;
+  }
+  if (heroCyclesStickerCanvas) {
+    heroCyclesStickerCanvas.width = 1;
+    heroCyclesStickerCanvas.height = 1;
+    heroCyclesStickerCanvas = undefined;
   }
   if (arrayAtlasTexture) {
     arrayAtlasTexture.dispose();

@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
 const surfaces: Record<string, string> = {
-  // 深海潮水模式下外壳统一为低饱和深海烟熏蓝黑 #1d2b38，轮毂保持象牙白
-  Frosted_Polymer: "#1d2b38", Ivory_Edges: "#f4f0e6", Optical_Diffuser: "#141a1e",
-  Titanium_Fasteners: "#c8d4de", Index_Inlay: "#d48a4e", Printed_Label: "#22323f",
+  // 深海潮水模式下矩阵与特写机舱统一为高光泽黑曜烟熏水晶 #18222e（零色差衔接），轮毂象牙白、磁带卷深棕
+  Frosted_Polymer: "#18222e", Ivory_Edges: "#f4f0e8", Optical_Diffuser: "#221610",
+  Titanium_Fasteners: "#bfc8d4", Index_Inlay: "#d88f4c", Printed_Label: "#22323f",
   Subsurface_Optics: "#8aa1b0", Optical_Edges: "#b4c4cc", Carbon_Ink: "#b2c0c8",
 };
 /** Extend existing optical shaders; one float per instance avoids new meshes or passes. */
@@ -33,9 +33,7 @@ export function themeMaterial(material: THREE.Material, name: string, instanced 
     const anchor = printed ? "#include <opaque_fragment>" : "#include <roughnessmap_fragment>";
     const dark = printed
       ? "mix(vec3(0.023, 0.032, 0.037), vec3(0.78, 0.78, 0.71), 1.0 - smoothstep(0.12, 0.65, dot(diffuseColor.rgb, vec3(.2126,.7152,.0722))))"
-      : name === "Frosted_Polymer" && !instanced
-        ? "mix(rhineDarkSurface, vec3(0.92, 0.96, 0.97), glassRevealAtHeight(archiveClarity, vArchiveHeight))"
-        : name === "Index_Inlay" ? "mix(rhineDarkSurface, vec3(0.030, 0.042, 0.048), rhineSubduedIndex)" : "rhineDarkSurface";
+      : name === "Index_Inlay" ? "mix(rhineDarkSurface, vec3(0.030, 0.042, 0.048), rhineSubduedIndex)" : "rhineDarkSurface";
     const output = printed ? "outgoingLight" : "diffuseColor.rgb";
     shader.fragmentShader = shader.fragmentShader.replace(anchor, `${output} = mix(${output}, ${dark}, ${mix});\n${anchor}`);
   };
@@ -54,7 +52,7 @@ type Baseline = {
   lastExposure: number;
 };
 const scenes = new WeakMap<THREE.Scene, Baseline>();
-const background = new THREE.Color("#0c1620"), floorColor = new THREE.Color("#11202e"), mistColor = new THREE.Color("#1a2f42");
+const background = new THREE.Color("#101e2b"), floorColor = new THREE.Color("#132333"), mistColor = new THREE.Color("#101e2b");
 const srgbA = { r: 0, g: 0, b: 0 };
 const srgbB = { r: 0, g: 0, b: 0 };
 /** 在 sRGB 感知空间做零分配颜色插值，确保 3D 背景与 2D CSS 遮罩亮度曲线严格一致（消除 Gamma 2.2 倒挂） */
@@ -72,7 +70,11 @@ export function themeEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   let baseline = scenes.get(scene);
   if (!baseline) {
     const lights: Baseline["lights"] = [];
-    scene.traverse(object => { if (object instanceof THREE.Light) lights.push({ light: object, intensity: object.intensity }); });
+    scene.traverse(object => {
+      if (object instanceof THREE.Light && !object.userData.ignoreThemeDim) {
+        lights.push({ light: object, intensity: object.intensity });
+      }
+    });
     const floor = scene.getObjectByName("archive-floor") as THREE.Mesh | undefined;
     const material = floor?.material as THREE.MeshStandardMaterial | undefined;
     baseline = {

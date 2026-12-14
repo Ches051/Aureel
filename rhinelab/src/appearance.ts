@@ -21,7 +21,8 @@ export class CardAppearance {
 
   prepare(group: THREE.Group) {
     for (const child of group.children) {
-      const mesh = child as THREE.Mesh;
+      if (!(child instanceof THREE.Mesh) || !child.material) continue;
+      const mesh = child;
       const name = mesh.userData.surface as string;
       const palette = this.palettes.get(name);
       if (!palette) {
@@ -186,7 +187,8 @@ export class CardAppearance {
 
   dispose(group: THREE.Group) {
     for (const child of group.children) {
-      const mesh = child as THREE.Mesh;
+      if (!(child instanceof THREE.Mesh) || !child.material) continue;
+      const mesh = child;
       const mat = mesh.material as THREE.MeshBasicMaterial;
       if (!mesh.userData.surface) mat.map?.dispose();
       // 离场卡片自带一张贴纸快照（见 freezeCardSticker），归它自己释放

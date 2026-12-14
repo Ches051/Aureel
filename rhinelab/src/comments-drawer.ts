@@ -35,6 +35,7 @@ import {
   patchCachedCommentDelete,
   patchCachedCommentLike,
   patchCachedCommentPost,
+  patchCachedFloorDelete,
   patchCachedFloorReplyPost,
   postTrackComment,
   prefetchFloorReplies,
@@ -291,6 +292,47 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
   let isPosting = false;
   let reqSeq = 0;
   let justPostedId: string | null = null;
+  let pendingDeleteKey: string | null = null;
+  let pendingDeleteTimer = 0;
+  const deletingKeys = new Set<string>();
+
+  function clearPendingDelete(rerender = false) {
+    if (pendingDeleteTimer) {
+      window.clearTimeout(pendingDeleteTimer);
+      pendingDeleteTimer = 0;
+    }
+    if (!pendingDeleteKey) return;
+    pendingDeleteKey = null;
+    if (rerender) {
+      renderBody();
+    }
+  }
+
+  function armPendingDelete(key: string) {
+    if (pendingDeleteTimer) window.clearTimeout(pendingDeleteTimer);
+    pendingDeleteKey = key;
+    pendingDeleteTimer = window.setTimeout(() => {
+      pendingDeleteTimer = 0;
+      if (pendingDeleteKey === key) {
+        pendingDeleteKey = null;
+        renderBody();
+      }
+    }, 3500);
+    renderBody();
+  }
+
+  function renderDeleteBtnHtml(
+    key: string,
+    dataAttr: string,
+    id: string,
+    extraCls = "",
+  ): string {
+    const busy = deletingKeys.has(key);
+    const armed = !busy && pendingDeleteKey === key;
+    const cls = ["eg-del-btn", extraCls, armed ? "is-confirm" : "", busy ? "is-busy" : ""].filter(Boolean).join(" ");
+    const label = busy ? "删除中…" : armed ? "确认删除" : "删除";
+    return `<button type="button" class="${cls}" ${dataAttr}="${esc(id)}"${busy ? " disabled" : ""}>${label}</button>`;
+  }
 
   // 聚焦展开楼中楼状态
   type FloorEntry = {
@@ -562,6 +604,8 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
         : "";
 
     const stickerHtml = renderCommentStickerHtml(commentMediaOf(c));
+    const cardDelBtn =
+      c.canDelete && !isCrossReadOnly ? renderDeleteBtnHtml(`top:${c.id}`, "data-cd-del", c.id, "eg-card-del-btn") : "";
     return (
       `<article class="${cls}" data-eg-card="${esc(c.id)}">` +
         (c.content ? `<div class="eg-body">${renderCommentRichHtml(c.content, undefined, { inlineOnly: true })}</div>` : "") +
@@ -570,6 +614,7 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
         `<div class="eg-foot">` +
           renderAuthorMeta(c) +
           `<div class="eg-acts">` +
+            cardDelBtn +
             `<button type="button" class="eg-like${c.liked ? " on" : ""}" data-cd-like="${esc(c.id)}" aria-label="点赞">${c.liked ? HEART_ON_SVG : HEART_OFF_SVG}<span>${fmtLike(c.likeCount)}</span></button>` +
             replyChip +
           `</div>` +
@@ -650,6 +695,8 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
         : "";
       const replyChip =
         c.replyCount > 0 ? `<span class="eg-reply-chip">${REPLY_ICO_SVG}<span>${c.replyCount}</span></span>` : "";
+      const rowDelBtn =
+        c.canDelete && !isCrossReadOnly ? renderDeleteBtnHtml(`top:${c.id}`, "data-cd-del", c.id, "eg-card-del-btn") : "";
       return (
         `<article class="eg-list-row${idx === 0 && sortMode === "hot" ? " is-top" : ""}" data-eg-card="${esc(c.id)}">` +
           `<div class="eg-list-body">${renderCommentRichHtml(c.content, commentMediaOf(c))}</div>` +
@@ -657,6 +704,7 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
           `<div class="eg-foot">` +
             renderAuthorMeta(c) +
             `<div class="eg-acts">` +
+              rowDelBtn +
               `<button type="button" class="eg-like${c.liked ? " on" : ""}" data-cd-like="${esc(c.id)}" aria-label="点赞">${c.liked ? HEART_ON_SVG : HEART_OFF_SVG}<span>${fmtLike(c.likeCount)}</span></button>` +
               replyChip +
             `</div>` +
@@ -831,6 +879,9 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
                     `</div>` +
                     `<div class="eg-reply-right">` +
                       (timeSub ? `<span class="eg-reply-time">${esc(timeSub)}</span>` : "") +
+                      (r.canDelete && !isCrossReadOnly
+                        ? renderDeleteBtnHtml(`sub:${c.id}:${r.id}`, "data-cd-del-sub", r.id, "eg-sub-del-btn")
+                        : "") +
                       (!isCrossReadOnly
                         ? `<button type="button" class="eg-sub-reply-btn" data-reply-sub="${esc(r.id)}" title="回复 @${esc(r.userName)}">回复</button>`
                         : "") +
@@ -901,7 +952,7 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
         `<div class="eg-thread-head">${totalReplies > 0 ? `${totalReplies} 条回复` : "回复"}</div>` +
         `<div class="eg-acts">` +
           `<button type="button" class="eg-copy-btn" data-focus-copy>复制</button>` +
-          (c.canDelete && !isCrossReadOnly ? `<button type="button" class="eg-del-btn" data-cd-del="${esc(c.id)}">删除</button>` : "") +
+          (c.canDelete && !isCrossReadOnly ? renderDeleteBtnHtml(`top:${c.id}`, "data-cd-del", c.id) : "") +
           `<button type="button" class="eg-like${c.liked ? " on" : ""}" data-cd-like="${esc(c.id)}" aria-label="点赞">${c.liked ? HEART_ON_SVG : HEART_OFF_SVG}<span>${fmtLike(c.likeCount)}</span></button>` +
         `</div>` +
       `</div>` +
@@ -1351,8 +1402,20 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
     if (!activeTrack || isCrossReadOnly) return;
     const c = comments.find((it) => it.id === commentId);
     if (!c || !c.canDelete) return;
+    const key = `top:${commentId}`;
+    if (deletingKeys.has(key)) return;
+    if (pendingDeleteKey !== key) {
+      cb.onPlayTick?.();
+      armPendingDelete(key);
+      return;
+    }
+    clearPendingDelete(false);
+    deletingKeys.add(key);
+    renderBody();
     const res = await deleteTrackComment(activeTrack, c);
+    deletingKeys.delete(key);
     if (!res.ok) {
+      renderBody();
       cb.onNotify(res.error || "删除失败", true);
       if (res.authRequired) cb.onOpenLogin(activePlatform);
       return;
@@ -1363,6 +1426,50 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
     if (focusedCommentId === commentId) closeFocusedComment();
     if (sourceTrack) cb.onCountUpdated?.(sourceTrack.id, totalCount);
     cb.onNotify("已删除评论");
+    renderBody();
+  }
+
+  async function handleDeleteSubReply(parentId: string, replyId: string) {
+    if (!activeTrack || isCrossReadOnly) return;
+    const parent = comments.find((it) => it.id === parentId);
+    const floor = floorState.get(parentId);
+    const reply = floor?.items.find((it) => it.id === replyId);
+    if (!parent || !floor || !reply || !reply.canDelete) return;
+    const key = `sub:${parentId}:${replyId}`;
+    if (deletingKeys.has(key)) return;
+    if (pendingDeleteKey !== key) {
+      cb.onPlayTick?.();
+      armPendingDelete(key);
+      return;
+    }
+    clearPendingDelete(false);
+    deletingKeys.add(key);
+    renderFocusModal();
+    const replyPayload: UnifiedComment = {
+      ...reply,
+      rootId: reply.rootId || parent.rootId || parent.id,
+      kgSpecialId: reply.kgSpecialId || parent.kgSpecialId,
+      kgMixSongId: reply.kgMixSongId || parent.kgMixSongId,
+      kgTid: reply.kgTid && reply.kgTid !== reply.id ? reply.kgTid : parent.kgTid || parent.id,
+      qqSongId: reply.qqSongId || parent.qqSongId,
+      qqMid: reply.qqMid || parent.qqMid,
+    };
+    const res = await deleteTrackComment(activeTrack, replyPayload);
+    deletingKeys.delete(key);
+    if (!res.ok) {
+      renderFocusModal();
+      cb.onNotify(res.error || "删除回复失败", true);
+      if (res.authRequired) cb.onOpenLogin(activePlatform);
+      return;
+    }
+    floor.items = floor.items.filter((it) => it.id !== replyId);
+    floor.total = Math.max(0, floor.total - 1, floor.items.length);
+    parent.replyCount = Math.max(0, parent.replyCount - 1);
+    totalCount = Math.max(0, totalCount - 1);
+    patchCachedFloorDelete(activeTrack.id, parent, replyId);
+    if (focusReplyTarget?.id === replyId) focusReplyTarget = null;
+    if (sourceTrack) cb.onCountUpdated?.(sourceTrack.id, totalCount);
+    cb.onNotify("已删除回复");
     renderBody();
   }
 
@@ -1756,6 +1863,12 @@ export function createCommentDrawer(cb: CommentDrawerCallbacks): CommentDrawerCo
       focusReplyTarget = null;
       renderFocusModal();
       focusModalEl.querySelector<HTMLTextAreaElement>("#eg-focus-input")?.focus();
+      return;
+    }
+    const delSubBtn = el.closest<HTMLButtonElement>("[data-cd-del-sub]");
+    if (delSubBtn && focusedCommentId) {
+      ev.stopPropagation();
+      void handleDeleteSubReply(focusedCommentId, delSubBtn.dataset.cdDelSub!);
       return;
     }
     const subReplyBtn = el.closest<HTMLElement>("[data-reply-sub]");

@@ -41,3 +41,7 @@
 
 # Exclude local standalone source-mod packager script (keeps public repo 100% pure core)
 /desktop-builder/build-source-mods.mjs
+
+# Exclude heavy offline Blender raw PBR studio textures & workfile (keep generator/baker scripts + baked runtime assets)
+/rhinelab/blender/textures/
+/rhinelab/blender/aureel_cassette_player.blend

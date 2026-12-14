@@ -679,7 +679,7 @@ export function normalizeKugouCover(raw?: string): string | undefined {
   return s.replace(/^http:\/\//i, "https://");
 }
 
-function mapRawKugouSong(raw: any): KugouTrackItem | null {
+export function mapRawKugouSong(raw: any): KugouTrackItem | null {
   const hash = String(
     raw?.hash ||
       raw?.Hash ||
@@ -2365,13 +2365,13 @@ export async function qqQrCheck(qrsig: string): Promise<QqQrStatus> {
   return { state: "waiting" };
 }
 
-function qqAlbumCover(albumMid?: string): string | undefined {
+export function qqAlbumCover(albumMid?: string): string | undefined {
   const m = (albumMid || "").trim();
   if (!m || m === "00000000000000") return undefined;
   return `https://y.gtimg.cn/music/photo_new/T002R300x300M000${m}.jpg`;
 }
 
-function mapRawQqSong(raw: any): QqTrackItem | null {
+export function mapRawQqSong(raw: any): QqTrackItem | null {
   const mid = String(raw?.mid || raw?.songmid || raw?.songMid || "").trim();
   if (!mid) return null;
   const name = String(raw?.name || raw?.title || raw?.songname || "").trim();
@@ -3181,18 +3181,18 @@ async function spOp<T = any>(operation: string, params: Record<string, unknown> 
   }
 }
 
-async function spQuery<T = any>(name: string, variables: Record<string, unknown> = {}): Promise<T | null> {
+export async function spQuery<T = any>(name: string, variables: Record<string, unknown> = {}): Promise<T | null> {
   const res = await spOp<T>("query", { name, variables });
   return res.ok ? res.data : null;
 }
 
-function spExtractId(uri: unknown, kind: "track" | "playlist" | "album" | "artist"): string {
+export function spExtractId(uri: unknown, kind: "track" | "playlist" | "album" | "artist"): string {
   if (typeof uri !== "string") return "";
   const m = new RegExp(`^spotify:(?:user:[^:]+:)?${kind}:([0-9A-Za-z]{22})$`).exec(uri);
   return m ? m[1] : "";
 }
 
-function spBestPic(sources?: Array<{ url?: string; width?: number | null }>): string | undefined {
+export function spBestPic(sources?: Array<{ url?: string; width?: number | null }>): string | undefined {
   if (!Array.isArray(sources)) return undefined;
   let best: { url?: string; width?: number | null } | null = null;
   for (const s of sources) {
@@ -3201,13 +3201,13 @@ function spBestPic(sources?: Array<{ url?: string; width?: number | null }>): st
   return best?.url;
 }
 
-function spPlainHtml(raw?: string): string {
+export function spPlainHtml(raw?: string): string {
   return String(raw || "")
     .replace(/<[^>]+>/g, "")
     .replace(/&(amp|lt|gt|quot|#x27|#39);/g, (_m, k: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'", "#39": "'" })[k] ?? "");
 }
 
-function mapRawSpotifyTrack(raw: any, fallbackUri?: string): SpotifyTrackItem | null {
+export function mapRawSpotifyTrack(raw: any, fallbackUri?: string): SpotifyTrackItem | null {
   if (!raw || (raw.__typename && raw.__typename !== "Track")) return null;
   const trackId = spExtractId(raw.uri || fallbackUri, "track");
   const name = String(raw.name || "").trim();

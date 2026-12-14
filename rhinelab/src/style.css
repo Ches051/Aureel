@@ -1949,6 +1949,14 @@ textarea::selection,
 [data-boot="done"] .scene-atmosphere {
   opacity: 1;
 }
+/* 跳过过场或直入矩阵/特写时，3D 画布与氛围层须立即满不透明就位（零 0.45s/1.5s 叠底色褪色淡入） */
+[data-mode="archive"][data-boot="done"] .three-scene,
+[data-mode="detail"][data-boot="done"] .three-scene,
+[data-mode="archive"][data-boot="done"] .scene-atmosphere,
+[data-mode="detail"][data-boot="done"] .scene-atmosphere {
+  opacity: 1;
+  transition: none;
+}
 [data-boot="array"] .archive-ui,
 [data-boot="select"] .archive-ui,
 [data-boot="inspect"] .archive-ui {
@@ -2048,9 +2056,9 @@ textarea::selection,
   opacity: 0;
   will-change: opacity;
   background:
-    linear-gradient(180deg, rgba(12, 22, 32, 0.80), transparent 36%),
-    linear-gradient(0deg, rgba(12, 22, 32, 0.78), transparent 25%),
-    radial-gradient(ellipse at 48% 48%, transparent 38%, rgba(12, 22, 32, 0.46) 90%);
+    linear-gradient(180deg, rgba(16, 30, 43, 0.36), transparent 34%),
+    linear-gradient(0deg, rgba(16, 30, 43, 0.56), transparent 24%),
+    radial-gradient(ellipse at 48% 48%, transparent 42%, rgba(16, 30, 43, 0.32) 92%);
 }
 .archive-detail-scrim-light {
   z-index: 2;
@@ -2074,19 +2082,19 @@ textarea::selection,
   background: linear-gradient(
     90deg,
     transparent 30%,
-    rgba(12, 22, 32, 0.08) 42%,
-    rgba(12, 22, 32, 0.24) 53%,
-    rgba(12, 22, 32, 0.48) 64%,
-    rgba(12, 22, 32, 0.74) 75%,
-    rgba(12, 22, 32, 0.92) 85%,
-    #0c1620 95%
+    rgba(16, 30, 43, 0.08) 42%,
+    rgba(16, 30, 43, 0.24) 53%,
+    rgba(16, 30, 43, 0.48) 64%,
+    rgba(16, 30, 43, 0.74) 75%,
+    rgba(16, 30, 43, 0.92) 85%,
+    #101e2b 95%
   );
 }
 [data-layout="portrait"] .archive-overview-scrim-light {
   background: linear-gradient(180deg, rgba(238, 232, 223, 0.35), transparent 25%, transparent 46%, rgba(238, 232, 223, 0.8) 65%, #eee8df 82%);
 }
 [data-layout="portrait"] .archive-overview-scrim-dark {
-  background: linear-gradient(180deg, rgba(12, 22, 32, 0.35), transparent 25%, transparent 46%, rgba(12, 22, 32, 0.8) 65%, #0c1620 82%);
+  background: linear-gradient(180deg, rgba(16, 30, 43, 0.32), transparent 25%, transparent 46%, rgba(16, 30, 43, 0.72) 65%, #101e2b 82%);
 }
 [data-layout="portrait"] .archive-detail-scrim-light {
   background: linear-gradient(180deg, transparent 24%, rgba(238, 232, 223, 0.14) 36%, rgba(238, 232, 223, 0.52) 48%, rgba(238, 232, 223, 0.90) 58%, #eee8df 68%);
@@ -2237,7 +2245,7 @@ textarea::selection,
   font-size: 30px;
   margin-top: 16px;
 }
-.scene-atmosphere {
+.scene-atmosphere:not(.archive-atmosphere) {
   background:
     linear-gradient(
       180deg,
@@ -7392,6 +7400,9 @@ body[data-motion="reduced"] .modern-list.is-stagger-enter > .m-row {
   color: rgba(var(--theme-ink-rgb, 29, 26, 22), 0.78);
   background: rgba(var(--theme-ink-rgb, 29, 26, 22), 0.048);
   border: 1px solid rgba(var(--theme-ink-rgb, 29, 26, 22), 0.1);
+}
+.cross-plat-banner[hidden] {
+  display: none;
 }
 .cross-plat-banner strong {
   color: var(--theme-ink);
