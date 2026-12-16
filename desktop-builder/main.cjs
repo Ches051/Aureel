@@ -15,6 +15,7 @@ const crypto = require("node:crypto");
 const { fork, spawn } = require("node:child_process");
 const { createLocalLibraryManager } = require("./local-library.cjs");
 const { createSourceModManager } = require("./mod-manager.cjs");
+const updaterCore = require("./updater-core.cjs");
 let localLibrary = null;
 function ensureLocalLibrary() {
   if (!localLibrary) {
@@ -3849,27 +3850,38 @@ ipcMain.handle("clipboard:write-text", (_event, text) => {
 });
 
 // ============================================================================
-// GitHub Releases Native Auto-Updater (Check · Stream Download · SHA-256 · In-Place Upgrade)
+// GitHub Releases Native Auto-Updater (Manifest Race · Patch/Setup · Mirror Probe · Circuit Breaker · Range Resume · SHA-256)
 // ============================================================================
-const UPDATE_MIRRORS = ["", "https://ghfast.top/", "https://gh-proxy.com/"];
 let activeUpdateDownloadReq = null;
 let updateDownloadCancelled = false;
 let lastDownloadedInstallerPath = "";
 let lastDownloadedVersion = "";
+let lastDownloadedKind = "setup";
+let lastDownloadedPreserveDirs = ["bundled-mods", "web/fonts"];
 
-function parseSemverTuple(raw) {
-  const clean = String(raw || "").trim().replace(/^v/i, "").split("-")[0];
-  const parts = clean.split(".").map((n) => parseInt(n, 10));
-  return [Number.isFinite(parts[0]) ? parts[0] : 0, Number.isFinite(parts[1]) ? parts[1] : 0, Number.isFinite(parts[2]) ? parts[2] : 0];
-}
-
-function isNewerSemver(latest, current) {
-  const a = parseSemverTuple(latest);
-  const b = parseSemverTuple(current);
-  for (let i = 0; i < 3; i += 1) {
-    if (a[i] !== b[i]) return a[i] > b[i];
-  }
-  return false;
+function cleanupStaleUpdateArtifacts() {
+  try {
+    const resourcesDir = path.join(path.dirname(process.execPath), "resources");
+    for (const stale of ["app.__backup__", "app.__staging__"]) {
+      const full = path.join(resourcesDir, stale);
+      if (fs.existsSync(full)) {
+        fs.rmSync(full, { recursive: true, force: true });
+      }
+    }
+  } catch {}
+  try {
+    const updateDir = path.join(os.tmpdir(), "Aureel-Update");
+    if (fs.existsSync(updateDir)) {
+      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      for (const name of fs.readdirSync(updateDir)) {
+        const p = path.join(updateDir, name);
+        try {
+          const st = fs.statSync(p);
+          if (st.isFile() && st.mtimeMs < cutoff) fs.rmSync(p, { force: true });
+        } catch {}
+      }
+    }
+  } catch {}
 }
 
 function sendUpdaterProgress(payload) {
@@ -3880,130 +3892,14 @@ function sendUpdaterProgress(payload) {
   }
 }
 
-function fetchHttpsText(urlStr, timeoutMs = 8000, depth = 0) {
-  return new Promise((resolve, reject) => {
-    if (depth > 5) return reject(new Error("Too many redirects"));
-    const u = new URL(urlStr);
-    const mod = u.protocol === "http:" ? http : https;
-    const req = mod.request(
-      {
-        hostname: u.hostname,
-        port: u.port || (u.protocol === "http:" ? 80 : 443),
-        path: u.pathname + u.search,
-        method: "GET",
-        headers: {
-          "User-Agent": `Aureel/${APP_META.version}`,
-          Accept: "application/vnd.github+json, text/plain, */*",
-        },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          res.resume();
-          const next = new URL(res.headers.location, urlStr).toString();
-          fetchHttpsText(next, timeoutMs, depth + 1).then(resolve, reject);
-          return;
-        }
-        const chunks = [];
-        res.on("data", (c) => chunks.push(c));
-        res.on("end", () => {
-          resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") });
-        });
-      },
-    );
-    req.on("timeout", () => {
-      req.destroy(new Error("Request timeout"));
-    });
-    req.on("error", reject);
-    req.end();
-  });
-}
-
-function streamDownloadToFile(urlStr, destPath, sourceLabel, timeoutMs = 20000, depth = 0) {
-  return new Promise((resolve, reject) => {
-    if (updateDownloadCancelled) return reject(new Error("CANCELLED"));
-    if (depth > 5) return reject(new Error("Too many redirects"));
-    const u = new URL(urlStr);
-    const mod = u.protocol === "http:" ? http : https;
-    const req = mod.request(
-      {
-        hostname: u.hostname,
-        port: u.port || (u.protocol === "http:" ? 80 : 443),
-        path: u.pathname + u.search,
-        method: "GET",
-        headers: {
-          "User-Agent": `Aureel/${APP_META.version}`,
-          Accept: "application/octet-stream, */*",
-        },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          res.resume();
-          const next = new URL(res.headers.location, urlStr).toString();
-          streamDownloadToFile(next, destPath, sourceLabel, timeoutMs, depth + 1).then(resolve, reject);
-          return;
-        }
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          res.resume();
-          return reject(new Error(`HTTP ${res.statusCode}`));
-        }
-        const total = parseInt(res.headers["content-length"] || "0", 10) || 0;
-        let downloaded = 0;
-        const hash = crypto.createHash("sha256");
-        const ws = fs.createWriteStream(destPath);
-        const startMs = Date.now();
-        let lastEmitMs = 0;
-
-        res.on("data", (chunk) => {
-          if (updateDownloadCancelled) {
-            req.destroy(new Error("CANCELLED"));
-            ws.destroy();
-            return;
-          }
-          downloaded += chunk.length;
-          hash.update(chunk);
-          const now = Date.now();
-          if (now - lastEmitMs >= 110) {
-            lastEmitMs = now;
-            const elapsedSec = Math.max(0.15, (now - startMs) / 1000);
-            sendUpdaterProgress({
-              phase: "downloading",
-              downloaded,
-              total,
-              percent: total > 0 ? Math.min(99, Math.round((downloaded / total) * 100)) : 0,
-              speedBps: Math.round(downloaded / elapsedSec),
-              source: sourceLabel,
-            });
-          }
-        });
-        res.on("error", (err) => {
-          ws.destroy();
-          reject(err);
-        });
-        ws.on("error", reject);
-        ws.on("finish", () => {
-          if (updateDownloadCancelled) return reject(new Error("CANCELLED"));
-          resolve({ downloaded, total, sha256: hash.digest("hex") });
-        });
-        res.pipe(ws);
-      },
-    );
-    activeUpdateDownloadReq = req;
-    req.on("timeout", () => {
-      req.destroy(new Error("Download timeout"));
-    });
-    req.on("error", reject);
-    req.end();
-  });
-}
-
 ipcMain.handle("updater:get-meta", () => ({
   ...APP_META,
   isDesktop: true,
+  electronVersion: process.versions.electron || APP_META.electronVersion || "",
   installDir: path.dirname(process.execPath),
   downloadedInstallerPath: lastDownloadedInstallerPath && fs.existsSync(lastDownloadedInstallerPath) ? lastDownloadedInstallerPath : "",
   downloadedVersion: lastDownloadedVersion,
+  downloadedKind: lastDownloadedKind,
 }));
 
 ipcMain.handle("app:open-external", async (_event, rawUrl) => {
@@ -4018,7 +3914,7 @@ ipcMain.handle("app:open-external", async (_event, rawUrl) => {
 });
 
 ipcMain.handle("updater:check", async (_event, opts) => {
-  const repo = String((opts && opts.repoOverride) || APP_META.githubRepo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+  const repo = updaterCore.normalizeRepoSlug((opts && opts.repoOverride) || APP_META.githubRepo || "");
   if (!repo || !/^[^/\s]+\/[^/\s]+$/.test(repo)) {
     return {
       ok: true,
@@ -4029,9 +3925,88 @@ ipcMain.handle("updater:check", async (_event, opts) => {
       releaseUrl: "",
     };
   }
+
+  const userAgent = `Aureel/${APP_META.version}`;
+  const installDir = path.dirname(process.execPath);
+
   try {
+    // 1) 优先并发竞速拉取静态 update-manifest.json（全国内镜像直达，0 GitHub API 限流）
+    const manifestUrl = `https://github.com/${repo}/releases/latest/download/update-manifest.json`;
+    const manifestHit = await updaterCore.fetchManifestAcrossMirrors(manifestUrl, {
+      timeoutMs: 6500,
+      userAgent,
+    });
+
+    if (manifestHit && manifestHit.manifest) {
+      const manifest = manifestHit.manifest;
+      const latestVersion = String(manifest.version || "").replace(/^v/i, "").trim() || APP_META.version;
+      const hasUpdate = updaterCore.isNewerSemver(latestVersion, APP_META.version);
+      const plan = updaterCore.selectUpdatePlan({
+        manifest,
+        repo,
+        appMeta: APP_META,
+        runtimeElectronVersion: process.versions.electron || "",
+        installDir,
+        appDir: __dirname,
+      });
+
+      let releaseNotes = String(manifest.releaseNotes || "").trim();
+      let publishedAt = String(manifest.publishedAt || "");
+      let releaseName = `v${latestVersion}`;
+      const releaseUrl = `https://github.com/${repo}/releases/tag/v${latestVersion}`;
+
+      // 若清单内未附更新日志且发现新版本，做一次 2.5s 静默补充（失败或限流完全不影响主流程）
+      if (hasUpdate && !releaseNotes) {
+        try {
+          const tagApi = await updaterCore.fetchHttpText(
+            `https://api.github.com/repos/${repo}/releases/tags/v${latestVersion}`,
+            { timeoutMs: 2500, userAgent },
+          );
+          if (tagApi.status >= 200 && tagApi.status < 300) {
+            const tagData = JSON.parse(tagApi.body);
+            if (tagData && tagData.body) releaseNotes = String(tagData.body).trim();
+            if (tagData && tagData.name) releaseName = String(tagData.name);
+            if (tagData && tagData.published_at && !publishedAt) publishedAt = String(tagData.published_at);
+          }
+        } catch {}
+      }
+
+      const alreadyDownloaded =
+        hasUpdate &&
+        lastDownloadedVersion === latestVersion &&
+        lastDownloadedInstallerPath &&
+        fs.existsSync(lastDownloadedInstallerPath);
+
+      if (hasUpdate && !(opts && opts.suppressSystemNotify)) {
+        showUpdateAvailableNotification({ latestVersion, releaseNotes });
+      }
+
+      return {
+        ok: true,
+        status: hasUpdate ? (alreadyDownloaded ? "ready" : "available") : "up-to-date",
+        currentVersion: APP_META.version,
+        latestVersion,
+        hasUpdate,
+        updateKind: alreadyDownloaded ? lastDownloadedKind : plan.updateKind,
+        releaseName,
+        releaseNotes,
+        publishedAt,
+        releaseUrl,
+        downloadUrl: plan.downloadUrl,
+        fileName: plan.fileName,
+        fileSize: plan.fileSize,
+        expectedSha256: plan.expectedSha256,
+        preserveDirs: plan.preserveDirs,
+        fallbackDownloadUrl: plan.fallbackSetup ? plan.fallbackSetup.downloadUrl : "",
+        fallbackFileName: plan.fallbackSetup ? plan.fallbackSetup.fileName : "",
+        fallbackFileSize: plan.fallbackSetup ? plan.fallbackSetup.fileSize : 0,
+        fallbackSha256: plan.fallbackSetup ? plan.fallbackSetup.expectedSha256 : "",
+      };
+    }
+
+    // 2) 向后兼容旧版 Release（尚未包含 update-manifest.json）：回退 GitHub Releases API + 镜像竞速拉取 SHA256SUMS.txt
     const apiUrl = `https://api.github.com/repos/${repo}/releases/latest`;
-    const res = await fetchHttpsText(apiUrl, 9000);
+    const res = await updaterCore.fetchHttpText(apiUrl, { timeoutMs: 9000, userAgent });
     if (res.status === 404) {
       return {
         ok: true,
@@ -4044,7 +4019,7 @@ ipcMain.handle("updater:check", async (_event, opts) => {
       };
     }
     if (res.status < 200 || res.status >= 300) {
-      return { ok: false, status: "error", currentVersion: APP_META.version, error: `GitHub API 返回 HTTP ${res.status}` };
+      return { ok: false, status: "error", currentVersion: APP_META.version, error: `检查更新失败（HTTP ${res.status}）` };
     }
     const data = JSON.parse(res.body);
     const latestVersion = String(data.tag_name || data.name || "").replace(/^v/i, "").trim() || APP_META.version;
@@ -4056,20 +4031,21 @@ ipcMain.handle("updater:check", async (_event, opts) => {
     const shaAsset = assets.find((a) => /SHA256SUMS/i.test(String(a.name || ""))) || null;
     let expectedSha256 = "";
     if (shaAsset && shaAsset.browser_download_url && exeAsset) {
-      try {
-        const shaRes = await fetchHttpsText(shaAsset.browser_download_url, 6000);
-        if (shaRes.status >= 200 && shaRes.status < 300) {
-          for (const line of shaRes.body.split(/\r?\n/)) {
-            const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-            if (m && m[2].trim().toLowerCase() === String(exeAsset.name).toLowerCase()) {
-              expectedSha256 = m[1].toLowerCase();
-              break;
-            }
+      const shaHit = await updaterCore.fetchTextAcrossMirrors(shaAsset.browser_download_url, {
+        timeoutMs: 6000,
+        userAgent,
+      });
+      if (shaHit && shaHit.body) {
+        for (const line of shaHit.body.split(/\r?\n/)) {
+          const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+          if (m && m[2].trim().toLowerCase() === String(exeAsset.name).toLowerCase()) {
+            expectedSha256 = m[1].toLowerCase();
+            break;
           }
         }
-      } catch {}
+      }
     }
-    const hasUpdate = isNewerSemver(latestVersion, APP_META.version);
+    const hasUpdate = updaterCore.isNewerSemver(latestVersion, APP_META.version);
     const alreadyDownloaded =
       hasUpdate &&
       lastDownloadedVersion === latestVersion &&
@@ -4087,6 +4063,7 @@ ipcMain.handle("updater:check", async (_event, opts) => {
       currentVersion: APP_META.version,
       latestVersion,
       hasUpdate,
+      updateKind: "setup",
       releaseName: String(data.name || `v${latestVersion}`),
       releaseNotes: String(data.body || "").trim(),
       publishedAt: String(data.published_at || ""),
@@ -4095,6 +4072,11 @@ ipcMain.handle("updater:check", async (_event, opts) => {
       fileName: exeAsset ? String(exeAsset.name || `Aureel-Setup-v${latestVersion}.exe`) : "",
       fileSize: exeAsset ? Number(exeAsset.size || 0) : 0,
       expectedSha256,
+      preserveDirs: [],
+      fallbackDownloadUrl: "",
+      fallbackFileName: "",
+      fallbackFileSize: 0,
+      fallbackSha256: "",
     };
   } catch (err) {
     return {
@@ -4110,7 +4092,15 @@ ipcMain.handle("updater:download", async (_event, payload) => {
   const downloadUrl = String((payload && payload.downloadUrl) || "").trim();
   const latestVersion = String((payload && payload.latestVersion) || "").trim();
   const expectedSha256 = String((payload && payload.expectedSha256) || "").trim().toLowerCase();
-  const rawName = String((payload && payload.fileName) || `Aureel-Setup-v${latestVersion || "latest"}.exe`);
+  const expectedSize = Number((payload && payload.fileSize) || 0) || 0;
+  const requestedKind = payload && payload.updateKind === "patch" ? "patch" : "setup";
+  const preserveDirs = Array.isArray(payload && payload.preserveDirs) && payload.preserveDirs.length
+    ? payload.preserveDirs.map((s) => String(s || "").trim()).filter(Boolean)
+    : ["bundled-mods", "web/fonts"];
+  const rawName = String(
+    (payload && payload.fileName) ||
+      (requestedKind === "patch" ? `Aureel-Patch-v${latestVersion || "latest"}.zip` : `Aureel-Setup-v${latestVersion || "latest"}.exe`),
+  );
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_");
   if (!/^https?:\/\//i.test(downloadUrl)) {
     return { ok: false, error: "无效的更新下载地址" };
@@ -4119,45 +4109,85 @@ ipcMain.handle("updater:download", async (_event, payload) => {
   const updateDir = path.join(os.tmpdir(), "Aureel-Update");
   fs.mkdirSync(updateDir, { recursive: true });
   const destPath = path.join(updateDir, safeName);
-  const partPath = `${destPath}.part`;
   updateDownloadCancelled = false;
+  const userAgent = `Aureel/${APP_META.version}`;
 
-  let lastErr = null;
-  for (let i = 0; i < UPDATE_MIRRORS.length; i += 1) {
-    if (updateDownloadCancelled) break;
-    const prefix = UPDATE_MIRRORS[i];
-    const targetUrl = prefix ? `${prefix}${downloadUrl}` : downloadUrl;
-    const label = prefix ? `加速节点 ${i}` : "GitHub 直连";
-    try {
-      if (fs.existsSync(partPath)) fs.rmSync(partPath, { force: true });
-      sendUpdaterProgress({ phase: "downloading", downloaded: 0, total: 0, percent: 0, speedBps: 0, source: label });
-      const res = await streamDownloadToFile(targetUrl, partPath, label, 22000);
-      activeUpdateDownloadReq = null;
+  const runDownload = (target) =>
+    updaterCore.downloadWithSmartFailover({
+      downloadUrl: target.downloadUrl,
+      destPath: target.destPath,
+      fileName: target.fileName,
+      latestVersion,
+      expectedSha256: target.expectedSha256,
+      expectedSize: target.expectedSize,
+      updateKind: target.updateKind,
+      userAgent,
+      isCancelled: () => updateDownloadCancelled,
+      onRequest: (req) => {
+        activeUpdateDownloadReq = req;
+      },
+      onProgress: (p) => sendUpdaterProgress(p),
+    });
 
-      sendUpdaterProgress({ phase: "verifying", downloaded: res.downloaded, total: res.total || res.downloaded, percent: 99, speedBps: 0, source: label });
-      if (expectedSha256 && res.sha256 !== expectedSha256) {
-        try { fs.rmSync(partPath, { force: true }); } catch {}
-        lastErr = new Error("SHA-256 完整性校验未通过");
-        continue;
-      }
-      if (fs.existsSync(destPath)) fs.rmSync(destPath, { force: true });
-      fs.renameSync(partPath, destPath);
-      lastDownloadedInstallerPath = destPath;
-      lastDownloadedVersion = latestVersion;
-      sendUpdaterProgress({ phase: "ready", downloaded: res.downloaded, total: res.downloaded, percent: 100, speedBps: 0, source: label, filePath: destPath });
-      return { ok: true, filePath: destPath, sha256: res.sha256, verified: Boolean(expectedSha256) };
-    } catch (err) {
-      activeUpdateDownloadReq = null;
-      try { if (fs.existsSync(partPath)) fs.rmSync(partPath, { force: true }); } catch {}
-      if (updateDownloadCancelled || (err && err.message === "CANCELLED")) {
-        sendUpdaterProgress({ phase: "cancelled", downloaded: 0, total: 0, percent: 0, speedBps: 0, source: "" });
-        return { ok: false, cancelled: true };
-      }
-      lastErr = err;
-    }
+  let effectiveKind = requestedKind;
+  let result = await runDownload({
+    downloadUrl,
+    destPath,
+    fileName: safeName,
+    expectedSha256,
+    expectedSize,
+    updateKind: requestedKind,
+  });
+
+  // 增量包若全节点失败，且具备完整安装器地址，则自动无缝回退完整安装包
+  const fallbackUrl = String((payload && payload.fallbackDownloadUrl) || "").trim();
+  if (!result.ok && !result.cancelled && requestedKind === "patch" && /^https?:\/\//i.test(fallbackUrl)) {
+    const fbRawName = String((payload && payload.fallbackFileName) || `Aureel-Setup-v${latestVersion || "latest"}.exe`);
+    const fbSafeName = fbRawName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    effectiveKind = "setup";
+    result = await runDownload({
+      downloadUrl: fallbackUrl,
+      destPath: path.join(updateDir, fbSafeName),
+      fileName: fbSafeName,
+      expectedSha256: String((payload && payload.fallbackSha256) || "").trim().toLowerCase(),
+      expectedSize: Number((payload && payload.fallbackFileSize) || 0) || 0,
+      updateKind: "setup",
+    });
   }
-  const msg = lastErr && lastErr.message ? String(lastErr.message) : "下载失败";
-  sendUpdaterProgress({ phase: "error", downloaded: 0, total: 0, percent: 0, speedBps: 0, source: "", error: msg });
+
+  activeUpdateDownloadReq = null;
+
+  if (result.cancelled || updateDownloadCancelled) {
+    sendUpdaterProgress({ phase: "cancelled", downloaded: 0, total: 0, percent: 0, speedBps: 0, source: "", updateKind: effectiveKind });
+    return { ok: false, cancelled: true };
+  }
+
+  if (result.ok) {
+    lastDownloadedInstallerPath = result.filePath;
+    lastDownloadedVersion = latestVersion;
+    lastDownloadedKind = effectiveKind;
+    lastDownloadedPreserveDirs = effectiveKind === "patch" ? preserveDirs : [];
+    sendUpdaterProgress({
+      phase: "ready",
+      downloaded: result.downloaded,
+      total: result.downloaded,
+      percent: 100,
+      speedBps: 0,
+      source: result.source || "",
+      updateKind: effectiveKind,
+      filePath: result.filePath,
+    });
+    return {
+      ok: true,
+      filePath: result.filePath,
+      sha256: result.sha256,
+      verified: result.verified,
+      updateKind: effectiveKind,
+    };
+  }
+
+  const msg = result.error ? String(result.error) : "下载失败";
+  sendUpdaterProgress({ phase: "error", downloaded: 0, total: 0, percent: 0, speedBps: 0, source: "", updateKind: effectiveKind, error: msg });
   return { ok: false, error: msg };
 });
 
@@ -4172,10 +4202,44 @@ ipcMain.handle("updater:cancel", () => {
 
 ipcMain.handle("updater:install", () => {
   if (!lastDownloadedInstallerPath || !fs.existsSync(lastDownloadedInstallerPath)) {
-    return { ok: false, error: "未找到已下载的安装包" };
+    return { ok: false, error: "未找到已下载的更新包" };
   }
   try {
     const installDir = path.dirname(process.execPath);
+    if (lastDownloadedKind === "patch") {
+      const helperSrc = path.join(installDir, "Aureel Updater.exe");
+      if (!fs.existsSync(helperSrc)) {
+        return { ok: false, error: "缺少增量更新组件，请前往 Release 下载完整安装包" };
+      }
+      const tempDir = path.join(os.tmpdir(), "Aureel-Update");
+      fs.mkdirSync(tempDir, { recursive: true });
+      const helperTmp = path.join(tempDir, `Aureel-Updater-${Date.now()}.exe`);
+      fs.copyFileSync(helperSrc, helperTmp);
+      const args = [
+        "--apply-patch",
+        lastDownloadedInstallerPath,
+        "--install-dir",
+        installDir,
+        "--version",
+        lastDownloadedVersion || APP_META.version,
+        "--pid",
+        String(process.pid),
+        "--preserve",
+        lastDownloadedPreserveDirs.join(","),
+        "--launch",
+      ];
+      const child = spawn(helperTmp, args, {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      });
+      child.unref();
+      setTimeout(() => {
+        app.quit();
+      }, 180);
+      return { ok: true, updateKind: "patch" };
+    }
+
     const child = spawn(lastDownloadedInstallerPath, ["--update", installDir, "--launch"], {
       detached: true,
       stdio: "ignore",
@@ -4185,9 +4249,9 @@ ipcMain.handle("updater:install", () => {
     setTimeout(() => {
       app.quit();
     }, 180);
-    return { ok: true };
+    return { ok: true, updateKind: "setup" };
   } catch (err) {
-    return { ok: false, error: err && err.message ? String(err.message) : "无法拉起更新安装程序" };
+    return { ok: false, error: err && err.message ? String(err.message) : "无法拉起更新程序" };
   }
 });
 
@@ -5061,6 +5125,7 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(async () => {
+  setTimeout(cleanupStaleUpdateArtifacts, 4000);
   ensureLocalLibrary();
   const modMgr = ensureSourceModManager();
   const [apiPort, kgPort, qqPort, spPort, webPort] = await Promise.all([

@@ -20,11 +20,52 @@ const APP_VERSION = String(APP_META.version || "1.0.0").trim();
 const RELEASE_DIR = path.join(ROOT, "release");
 const APP_OUT = path.join(RELEASE_DIR, "Aureel-win-x64");
 const SETUP_EXE = path.join(RELEASE_DIR, `Aureel-Setup-v${APP_VERSION}.exe`);
+const PATCH_ZIP = path.join(RELEASE_DIR, `Aureel-Patch-v${APP_VERSION}.zip`);
+const UPDATE_MANIFEST_OUT = path.join(RELEASE_DIR, "update-manifest.json");
 const PORTABLE_ZIP = path.join(RELEASE_DIR, `Aureel-v${APP_VERSION}-Portable-win-x64.zip`);
 const SHA_OUT = path.join(RELEASE_DIR, "SHA256SUMS.txt");
 const MANIFEST_PATH = path.join(BUILDER_DIR, "app.manifest");
 const CSC_EXE = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
 const WPF_DIR = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF";
+
+function readElectronVersion(distDir) {
+  try {
+    const verFile = path.join(distDir, "version");
+    if (fs.existsSync(verFile)) {
+      const v = fs.readFileSync(verFile, "utf8").trim().replace(/^v/i, "");
+      if (v) return v;
+    }
+  } catch {}
+  const m = String(distDir || "").match(/electron@([0-9]+\.[0-9]+\.[0-9]+)/i);
+  return m ? m[1] : "";
+}
+
+function computeDirTreeHash(rootDir) {
+  if (!fs.existsSync(rootDir)) return "";
+  const relFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        relFiles.push(path.relative(rootDir, full).replaceAll("\\", "/"));
+      }
+    }
+  };
+  walk(rootDir);
+  relFiles.sort();
+  const h = crypto.createHash("sha256");
+  for (const rel of relFiles) {
+    const full = path.join(rootDir, rel);
+    const data = fs.readFileSync(full);
+    const fh = crypto.createHash("sha256").update(data).digest("hex");
+    h.update(`${rel}\t${data.length}\t${fh}\n`);
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+const ELECTRON_VERSION = readElectronVersion(ELECTRON_DIST);
+const SAFE_ASM_VER = /^\d+\.\d+\.\d+$/.test(APP_VERSION) ? `${APP_VERSION}.0` : "1.0.0.0";
 
 const STRIP_NODE_DIR_NAMES = new Set([
   ".git",
@@ -190,6 +231,7 @@ fs.copyFileSync(APP_META_PATH, path.join(appDir, "app-meta.json"));
 fs.copyFileSync(path.join(BUILDER_DIR, "main.cjs"), path.join(appDir, "main.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "local-library.cjs"), path.join(appDir, "local-library.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "mod-manager.cjs"), path.join(appDir, "mod-manager.cjs"));
+fs.copyFileSync(path.join(BUILDER_DIR, "updater-core.cjs"), path.join(appDir, "updater-core.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "preload.cjs"), path.join(appDir, "preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "lyrics-preload.cjs"), path.join(appDir, "lyrics-preload.cjs"));
 fs.copyFileSync(path.join(BUILDER_DIR, "desktop-lyrics.html"), path.join(appDir, "desktop-lyrics.html"));
@@ -223,6 +265,28 @@ execSync(
   `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/win32manifest:${MANIFEST_PATH}" "/out:${uninstallerExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll "${uninstallerCs}"`,
   { stdio: "inherit" },
 );
+
+// 编译内置原生增量更新应用器 Aureel Updater.exe（~40KB WPF，支持暂存解压、保留目录、NTFS 原子替换与异常回滚）
+const updaterCsSrc = path.join(BUILDER_DIR, "updater-helper.cs");
+const updaterCsTmp = path.join(RELEASE_DIR, "_updater_helper.tmp.cs");
+const updaterExe = path.join(APP_OUT, "Aureel Updater.exe");
+if (fs.existsSync(updaterCsTmp)) fs.rmSync(updaterCsTmp, { force: true });
+fs.writeFileSync(
+  updaterCsTmp,
+  fs
+    .readFileSync(updaterCsSrc, "utf8")
+    .replaceAll("__APP_VERSION_ASM__", SAFE_ASM_VER)
+    .replaceAll("__APP_VERSION__", APP_VERSION),
+  "utf8",
+);
+try {
+  execSync(
+    `"${CSC_EXE}" /nologo /target:winexe /optimize+ /utf8output "/win32icon:${tmpIcon}" "/win32manifest:${MANIFEST_PATH}" "/out:${updaterExe}" "/lib:${WPF_DIR}" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "${updaterCsTmp}"`,
+    { stdio: "inherit" },
+  );
+} finally {
+  if (fs.existsSync(updaterCsTmp)) fs.rmSync(updaterCsTmp, { force: true });
+}
 
 // 编译极简进程内原生 N-API 模块 aureel-win-mem.node（MSVC 2022 原生 x64 DLL，0 独立 .exe、0 子进程创建、强制仅操作自身 Aureel.exe 进程树）
 function compileWinMemAddon(outDir, appVersion) {
@@ -369,6 +433,17 @@ copyDirClean(distDir, path.join(appDir, "web"), (srcP) => {
   return !PRUNE_WEB_REL.has(rel);
 });
 
+// 写入运行期构建指纹到打包产物 resources/app/app-meta.json（用于增量更新自动判定 Electron 与字体兼容性）
+const FONTS_HASH = computeDirTreeHash(path.join(appDir, "web", "fonts"));
+const runtimeAppMeta = {
+  ...APP_META,
+  electronVersion: ELECTRON_VERSION,
+  fontsHash: FONTS_HASH,
+  patchFormat: 1,
+};
+fs.writeFileSync(path.join(appDir, "app-meta.json"), JSON.stringify(runtimeAppMeta, null, 2) + "\n", "utf8");
+console.log(`[4/6] Build fingerprint: electron=${ELECTRON_VERSION || "unknown"}, fontsHash=${FONTS_HASH || "none"}`);
+
 const readmeText = [
   `AUREEL (Windows x64 独立版 v${APP_VERSION})`,
   "================================================================",
@@ -406,10 +481,9 @@ if (fs.existsSync(stubCsTmp)) fs.rmSync(stubCsTmp, { force: true });
 if (fs.existsSync(SETUP_EXE)) fs.rmSync(SETUP_EXE, { force: true });
 
 // Inject current version cleanly into temp copy of installer-stub.cs
-const safeAsmVer = /^\d+\.\d+\.\d+$/.test(APP_VERSION) ? `${APP_VERSION}.0` : "1.0.0.0";
 const stubSource = fs
   .readFileSync(stubCsSrc, "utf8")
-  .replaceAll("__APP_VERSION_ASM__", safeAsmVer)
+  .replaceAll("__APP_VERSION_ASM__", SAFE_ASM_VER)
   .replaceAll("__APP_VERSION__", APP_VERSION);
 fs.writeFileSync(stubCsTmp, stubSource, "utf8");
 
@@ -452,25 +526,81 @@ try {
 fs.rmSync(payloadZip, { force: true });
 fs.rmSync(stubExe, { force: true });
 
-console.log(`[6/6] Creating Portable Folder ZIP & SHA256SUMS.txt (v${APP_VERSION})...`);
+console.log(`[6/6] Building Core Patch ZIP (~16 MB), update-manifest.json, Portable ZIP & SHA256SUMS.txt (v${APP_VERSION})...`);
+const includeFontsInPatch = String(process.env.AUREEL_PATCH_INCLUDE_FONTS || "").trim() === "1";
+const requireFullSetup = String(process.env.AUREEL_REQUIRE_FULL_SETUP || "").trim() === "1";
+const preserveDirs = includeFontsInPatch ? ["bundled-mods"] : ["bundled-mods", "web/fonts"];
+const patchStageDir = path.join(RELEASE_DIR, "_patch_stage.tmp");
+if (fs.existsSync(patchStageDir)) fs.rmSync(patchStageDir, { recursive: true, force: true });
+if (fs.existsSync(PATCH_ZIP)) fs.rmSync(PATCH_ZIP, { force: true });
+
+copyDirClean(appDir, patchStageDir, (srcP) => {
+  const rel = path.relative(appDir, srcP).replaceAll("\\", "/");
+  if (rel === "bundled-mods" || rel.startsWith("bundled-mods/")) return false;
+  if (!includeFontsInPatch && (rel === "web/fonts" || rel.startsWith("web/fonts/"))) return false;
+  return true;
+});
+try {
+  execSync(
+    `powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${patchStageDir}', '${PATCH_ZIP}', [System.IO.Compression.CompressionLevel]::Optimal, $false)"`,
+    { stdio: "inherit" },
+  );
+} finally {
+  if (fs.existsSync(patchStageDir)) fs.rmSync(patchStageDir, { recursive: true, force: true });
+}
+
 if (fs.existsSync(PORTABLE_ZIP)) fs.rmSync(PORTABLE_ZIP, { force: true });
 execSync(
   `powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${APP_OUT}', '${PORTABLE_ZIP}', [System.IO.Compression.CompressionLevel]::Optimal, $true)"`,
   { stdio: "inherit" },
 );
 
-// Generate SHA256SUMS.txt for GitHub Releases automatic integrity verification (Setup + Portable ZIP)
 const setupHash = crypto.createHash("sha256").update(fs.readFileSync(SETUP_EXE)).digest("hex");
-const portableHash = crypto.createHash("sha256").update(fs.readFileSync(PORTABLE_ZIP)).digest("hex");
+const patchHash = crypto.createHash("sha256").update(fs.readFileSync(PATCH_ZIP)).digest("hex");
+const setupSize = fs.statSync(SETUP_EXE).size;
+const patchSize = fs.statSync(PATCH_ZIP).size;
+
+const updateManifest = {
+  schemaVersion: 1,
+  version: APP_VERSION,
+  publishedAt: new Date().toISOString(),
+  electronVersion: ELECTRON_VERSION,
+  fontsHash: FONTS_HASH,
+  patchFormat: 1,
+  requiresFullSetup: requireFullSetup,
+  patch: {
+    fileName: path.basename(PATCH_ZIP),
+    size: patchSize,
+    sha256: patchHash,
+    preserveDirs,
+  },
+  setup: {
+    fileName: path.basename(SETUP_EXE),
+    size: setupSize,
+    sha256: setupHash,
+  },
+  releaseNotes: String(process.env.AUREEL_RELEASE_NOTES || "").trim(),
+};
+fs.writeFileSync(UPDATE_MANIFEST_OUT, JSON.stringify(updateManifest, null, 2) + "\n", "utf8");
+const manifestHash = crypto.createHash("sha256").update(fs.readFileSync(UPDATE_MANIFEST_OUT)).digest("hex");
+
+// Generate SHA256SUMS.txt matching the exact GitHub Release assets (Setup + Patch + update-manifest.json)
 fs.writeFileSync(
   SHA_OUT,
-  `${setupHash}  ${path.basename(SETUP_EXE)}\n${portableHash}  ${path.basename(PORTABLE_ZIP)}\n`,
+  [
+    `${setupHash}  ${path.basename(SETUP_EXE)}`,
+    `${patchHash}  ${path.basename(PATCH_ZIP)}`,
+    `${manifestHash}  ${path.basename(UPDATE_MANIFEST_OUT)}`,
+  ].join("\n") + "\n",
   "utf8",
 );
 
-const exeMb = (fs.statSync(SETUP_EXE).size / 1024 / 1024).toFixed(1);
+const exeMb = (setupSize / 1024 / 1024).toFixed(1);
+const patchMb = (patchSize / 1024 / 1024).toFixed(2);
 const zipMb = (fs.statSync(PORTABLE_ZIP).size / 1024 / 1024).toFixed(1);
 console.log(`DONE! Portable folder: ${APP_OUT}`);
 console.log(`DONE! One-click Setup: ${SETUP_EXE} (${exeMb} MB)`);
-console.log(`DONE! Portable ZIP:    ${PORTABLE_ZIP} (${zipMb} MB)`);
-console.log(`DONE! Release SHA-256: ${SHA_OUT} (Setup=${setupHash.slice(0, 12)}..., Portable=${portableHash.slice(0, 12)}...)`);
+console.log(`DONE! Core Patch ZIP:  ${PATCH_ZIP} (${patchMb} MB, preserves: ${preserveDirs.join(", ")})`);
+console.log(`DONE! Update Manifest: ${UPDATE_MANIFEST_OUT}`);
+console.log(`DONE! Portable ZIP:    ${PORTABLE_ZIP} (${zipMb} MB, local backup only)`);
+console.log(`DONE! Release SHA-256: ${SHA_OUT} (Setup=${setupHash.slice(0, 12)}..., Patch=${patchHash.slice(0, 12)}...)`);

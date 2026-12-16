@@ -14869,6 +14869,7 @@ interface DesktopUpdaterBridge {
     installDir?: string;
     downloadedInstallerPath?: string;
     downloadedVersion?: string;
+    downloadedKind?: "patch" | "setup";
   }>;
   openExternal?: (url: string) => Promise<boolean>;
   checkForUpdates?: (opts?: { repoOverride?: string }) => Promise<{
@@ -14877,6 +14878,7 @@ interface DesktopUpdaterBridge {
     currentVersion: string;
     latestVersion?: string;
     hasUpdate?: boolean;
+    updateKind?: "patch" | "setup";
     releaseName?: string;
     releaseNotes?: string;
     publishedAt?: string;
@@ -14885,6 +14887,11 @@ interface DesktopUpdaterBridge {
     fileName?: string;
     fileSize?: number;
     expectedSha256?: string;
+    preserveDirs?: string[];
+    fallbackDownloadUrl?: string;
+    fallbackFileName?: string;
+    fallbackFileSize?: number;
+    fallbackSha256?: string;
     note?: string;
     error?: string;
   }>;
@@ -14892,10 +14899,17 @@ interface DesktopUpdaterBridge {
     downloadUrl: string;
     latestVersion: string;
     fileName?: string;
+    fileSize?: number;
     expectedSha256?: string;
-  }) => Promise<{ ok: boolean; cancelled?: boolean; filePath?: string; verified?: boolean; error?: string }>;
+    updateKind?: "patch" | "setup";
+    preserveDirs?: string[];
+    fallbackDownloadUrl?: string;
+    fallbackFileName?: string;
+    fallbackFileSize?: number;
+    fallbackSha256?: string;
+  }) => Promise<{ ok: boolean; cancelled?: boolean; filePath?: string; verified?: boolean; updateKind?: "patch" | "setup"; error?: string }>;
   cancelUpdateDownload?: () => Promise<boolean>;
-  installDownloadedUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+  installDownloadedUpdate?: () => Promise<{ ok: boolean; updateKind?: "patch" | "setup"; error?: string }>;
   onUpdateProgress?: (
     cb: (payload: {
       phase: "downloading" | "verifying" | "ready" | "error" | "cancelled";
@@ -14904,6 +14918,7 @@ interface DesktopUpdaterBridge {
       percent: number;
       speedBps: number;
       source: string;
+      updateKind?: "patch" | "setup";
       filePath?: string;
       error?: string;
     }) => void,
@@ -14989,10 +15004,16 @@ const updaterState = {
   releaseNotes: "",
   publishedAt: "",
   releaseUrl: "",
+  updateKind: "setup" as "patch" | "setup",
   downloadUrl: "",
   fileName: "",
   fileSize: 0,
   expectedSha256: "",
+  preserveDirs: [] as string[],
+  fallbackDownloadUrl: "",
+  fallbackFileName: "",
+  fallbackFileSize: 0,
+  fallbackSha256: "",
   percent: 0,
   downloaded: 0,
   total: 0,
@@ -15017,13 +15038,14 @@ function updateAboutProgressDom() {
   if (fill) fill.style.width = `${Math.max(0, Math.min(100, updaterState.percent))}%`;
   if (label) {
     if (updaterState.status === "verifying") {
-      label.textContent = "正在校验安装包 SHA-256 完整性…";
+      label.textContent = "正在校验更新包 SHA-256 完整性…";
     } else if (updaterState.status === "downloading") {
       const doneStr = formatBytesHuman(updaterState.downloaded);
       const totStr = formatBytesHuman(updaterState.total || updaterState.fileSize);
       const spdStr = updaterState.speedBps > 0 ? `${formatBytesHuman(updaterState.speedBps)}/s` : "";
+      const kindStr = updaterState.updateKind === "patch" ? "增量包 · " : "";
       const srcStr = updaterState.source ? `${updaterState.source} · ` : "";
-      label.textContent = `${srcStr}${updaterState.percent}%${totStr ? ` (${doneStr} / ${totStr})` : doneStr ? ` (${doneStr})` : ""}${spdStr ? ` · ${spdStr}` : ""}`;
+      label.textContent = `${kindStr}${srcStr}${updaterState.percent}%${totStr ? ` (${doneStr} / ${totStr})` : doneStr ? ` (${doneStr})` : ""}${spdStr ? ` · ${spdStr}` : ""}`;
     }
   }
 }
@@ -15038,6 +15060,7 @@ function updateAboutProgressDom() {
     if (meta.upstreamRepo) updaterState.upstreamRepo = meta.upstreamRepo;
     if (meta.downloadedInstallerPath && meta.downloadedVersion && isNewerSemverClient(meta.downloadedVersion, updaterState.version)) {
       updaterState.latestVersion = meta.downloadedVersion;
+      updaterState.updateKind = meta.downloadedKind === "patch" ? "patch" : "setup";
       updaterState.status = "ready";
       updaterState.percent = 100;
       syncUpdateDotIndicators();
@@ -15046,22 +15069,27 @@ function updateAboutProgressDom() {
   }).catch(() => {});
 
   bridge.onUpdateProgress?.((p) => {
+    const prevKind = updaterState.updateKind;
+    if (p.updateKind === "patch" || p.updateKind === "setup") {
+      updaterState.updateKind = p.updateKind;
+    }
     updaterState.downloaded = p.downloaded || 0;
-    updaterState.total = p.total || updaterState.fileSize || 0;
+    updaterState.total = p.total || (updaterState.updateKind === "setup" && prevKind === "patch" ? updaterState.fallbackFileSize : updaterState.fileSize) || 0;
     updaterState.percent = p.percent || 0;
     updaterState.speedBps = p.speedBps || 0;
     updaterState.source = p.source || "";
     if (p.phase === "downloading" || p.phase === "verifying") {
       const prev = updaterState.status;
       updaterState.status = p.phase;
-      if (prev !== p.phase && modal === "settings" && settingsTab === "about") refreshSettingsPane(true);
+      if ((prev !== p.phase || prevKind !== updaterState.updateKind) && modal === "settings" && settingsTab === "about") refreshSettingsPane(true);
       else updateAboutProgressDom();
     } else if (p.phase === "ready") {
       updaterState.status = "ready";
       updaterState.percent = 100;
       syncUpdateDotIndicators();
       if (modal === "settings" && settingsTab === "about") refreshSettingsPane(true);
-      notify(`Aureel v${updaterState.latestVersion} 已下载完成，可点击「立即重启并安装」`);
+      const actionLabel = updaterState.updateKind === "patch" ? "立即重启并更新" : "立即重启并安装";
+      notify(`Aureel v${updaterState.latestVersion} 已下载完成，可点击「${actionLabel}」`);
     } else if (p.phase === "cancelled") {
       updaterState.status = "available";
       updaterState.percent = 0;
@@ -15093,6 +15121,7 @@ async function checkAppUpdates(manual = false) {
       } else {
         updaterState.status = res.status;
         updaterState.latestVersion = res.latestVersion || updaterState.version;
+        updaterState.updateKind = res.updateKind === "patch" ? "patch" : "setup";
         updaterState.releaseName = res.releaseName || "";
         updaterState.releaseNotes = res.releaseNotes || "";
         updaterState.publishedAt = res.publishedAt || "";
@@ -15101,6 +15130,11 @@ async function checkAppUpdates(manual = false) {
         updaterState.fileName = res.fileName || "";
         updaterState.fileSize = res.fileSize || 0;
         updaterState.expectedSha256 = res.expectedSha256 || "";
+        updaterState.preserveDirs = Array.isArray(res.preserveDirs) ? res.preserveDirs : [];
+        updaterState.fallbackDownloadUrl = res.fallbackDownloadUrl || "";
+        updaterState.fallbackFileName = res.fallbackFileName || "";
+        updaterState.fallbackFileSize = res.fallbackFileSize || 0;
+        updaterState.fallbackSha256 = res.fallbackSha256 || "";
         updaterState.note = res.note || "";
       }
     } else {
@@ -15178,7 +15212,14 @@ async function downloadAppUpdate() {
     downloadUrl: updaterState.downloadUrl,
     latestVersion: updaterState.latestVersion,
     fileName: updaterState.fileName,
+    fileSize: updaterState.fileSize,
     expectedSha256: updaterState.expectedSha256,
+    updateKind: updaterState.updateKind,
+    preserveDirs: updaterState.preserveDirs,
+    fallbackDownloadUrl: updaterState.fallbackDownloadUrl,
+    fallbackFileName: updaterState.fallbackFileName,
+    fallbackFileSize: updaterState.fallbackFileSize,
+    fallbackSha256: updaterState.fallbackSha256,
   });
   if (!res.ok && !res.cancelled) {
     updaterState.status = "error";
@@ -15202,9 +15243,9 @@ async function installAppUpdate() {
   if (!bridge?.installDownloadedUpdate) return;
   const res = await bridge.installDownloadedUpdate();
   if (!res.ok) {
-    notify(`无法启动更新：${res.error || "安装包不可用"}`);
+    notify(`无法启动更新：${res.error || "更新包不可用"}`);
   } else {
-    notify("正在退出并拉起自动升级程序…");
+    notify(res.updateKind === "patch" ? "正在退出并应用增量更新…" : "正在退出并拉起自动升级程序…");
   }
 }
 
@@ -15585,42 +15626,44 @@ function settingsPaneMarkup(tab: SettingsTab): string {
     const projectRepoUrl = repoSlug ? `https://github.com/${repoSlug}` : "";
     const releasesUrl = updaterState.releaseUrl || (repoSlug ? `https://github.com/${repoSlug}/releases` : "");
     const upstreamUrl = updaterState.upstreamRepo || "https://github.com/LBEILC/RhineLabUI";
-    const sizeText = updaterState.fileSize > 0 ? ` · ${formatBytesHuman(updaterState.fileSize)}` : "";
+    const kindLabel = updaterState.updateKind === "patch" ? "增量更新" : "完整更新";
+    const sizeText = updaterState.fileSize > 0 ? ` ${formatBytesHuman(updaterState.fileSize)}` : "";
 
     let statusPill = `<span class="about-status-pill">当前版本 v${escapeHtml(updaterState.version)}</span>`;
     let primaryActions = `<button type="button" class="pref-action-btn about-primary-btn" data-action="update-check">检查更新</button>`;
     let progressHtml = "";
 
     if (updaterState.status === "checking") {
-      statusPill = `<span class="about-status-pill is-busy">正在连接 GitHub Releases 检测新版本…</span>`;
+      statusPill = `<span class="about-status-pill is-busy">正在检测新版本…</span>`;
       primaryActions = `<button type="button" class="pref-action-btn" disabled>检查中…</button>`;
     } else if (updaterState.status === "up-to-date") {
       statusPill = `<span class="about-status-pill is-ok">✓ 已是最新版本${updaterState.note ? `（${escapeHtml(updaterState.note)}）` : ""}</span>`;
       primaryActions = `<button type="button" class="pref-action-btn" data-action="update-check">重新检查</button>`;
     } else if (updaterState.status === "available") {
-      statusPill = `<span class="about-status-pill is-new">✦ 发现新版本 v${escapeHtml(updaterState.latestVersion)}${escapeHtml(sizeText)}</span>`;
+      statusPill = `<span class="about-status-pill is-new">✦ 发现新版本 v${escapeHtml(updaterState.latestVersion)} · ${kindLabel}${escapeHtml(sizeText)}</span>`;
       primaryActions = desktop && updaterState.downloadUrl
         ? `<button type="button" class="pref-action-btn about-primary-btn" data-action="update-download">立即下载更新</button>` +
           (releasesUrl ? `<button type="button" class="pref-action-btn" data-action="open-external" data-url="${escapeHtml(releasesUrl)}">查看 Release</button>` : "")
         : (releasesUrl ? `<button type="button" class="pref-action-btn about-primary-btn" data-action="open-external" data-url="${escapeHtml(releasesUrl)}">前往 GitHub 下载</button>` : "");
     } else if (updaterState.status === "downloading" || updaterState.status === "verifying") {
-      statusPill = `<span class="about-status-pill is-busy">${updaterState.status === "verifying" ? "正在校验安装包完整性…" : `正在下载 v${escapeHtml(updaterState.latestVersion)}…`}</span>`;
+      statusPill = `<span class="about-status-pill is-busy">${updaterState.status === "verifying" ? "正在校验更新包完整性…" : `正在下载 v${escapeHtml(updaterState.latestVersion)}（${kindLabel}）…`}</span>`;
       primaryActions = `<button type="button" class="pref-action-btn danger" data-action="update-cancel">取消下载</button>`;
       const doneStr = formatBytesHuman(updaterState.downloaded);
       const totStr = formatBytesHuman(updaterState.total || updaterState.fileSize);
       const spdStr = updaterState.speedBps > 0 ? ` · ${formatBytesHuman(updaterState.speedBps)}/s` : "";
+      const kindPrefix = updaterState.updateKind === "patch" ? "增量包 · " : "";
       const initLabel =
         updaterState.status === "verifying"
-          ? "正在校验安装包 SHA-256 完整性…"
-          : `${updaterState.source ? `${updaterState.source} · ` : ""}${updaterState.percent}%${totStr ? ` (${doneStr} / ${totStr})` : ""}${spdStr}`;
+          ? "正在校验更新包 SHA-256 完整性…"
+          : `${kindPrefix}${updaterState.source ? `${updaterState.source} · ` : ""}${updaterState.percent}%${totStr ? ` (${doneStr} / ${totStr})` : ""}${spdStr}`;
       progressHtml =
         `<div class="about-progress-wrap">` +
           `<div class="about-progress-track"><div class="about-progress-fill" id="about-update-fill" style="width:${Math.max(0, Math.min(100, updaterState.percent))}%"></div></div>` +
           `<div class="about-progress-label" id="about-update-progress-label">${escapeHtml(initLabel)}</div>` +
         `</div>`;
     } else if (updaterState.status === "ready") {
-      statusPill = `<span class="about-status-pill is-ok">✓ 新版本 v${escapeHtml(updaterState.latestVersion)} 已就绪（已通过校验）</span>`;
-      primaryActions = `<button type="button" class="pref-action-btn about-primary-btn" data-action="update-install">立即重启并安装</button>`;
+      statusPill = `<span class="about-status-pill is-ok">✓ 新版本 v${escapeHtml(updaterState.latestVersion)} 已就绪（${kindLabel}已通过校验）</span>`;
+      primaryActions = `<button type="button" class="pref-action-btn about-primary-btn" data-action="update-install">${updaterState.updateKind === "patch" ? "立即重启并更新" : "立即重启并安装"}</button>`;
     } else if (updaterState.status === "unconfigured") {
       statusPill = `<span class="about-status-pill">待绑定 GitHub 仓库 · 开源发布后即可一键自动更新</span>`;
       primaryActions = `<button type="button" class="pref-action-btn" data-action="update-check">重新检测</button>`;
