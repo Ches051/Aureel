@@ -393,6 +393,82 @@
       transform: translateY(0);
     }
 
+    .dl-vol-osd {
+      position: absolute;
+      bottom: 8px;
+      right: 16px;
+      height: 24px;
+      padding: 0 10px 0 8px;
+      border-radius: 999px;
+      background: rgba(15, 19, 25, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      color: rgba(246, 238, 224, 0.94);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+      transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 16;
+    }
+
+    .dl-vol-osd.is-show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .dl-vol-ico {
+      width: 13px;
+      height: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #f4c46b;
+      flex: none;
+    }
+
+    .dl-vol-osd.is-muted .dl-vol-ico {
+      color: rgba(244, 236, 222, 0.50);
+    }
+
+    .dl-vol-track {
+      position: relative;
+      width: 48px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+      flex: none;
+    }
+
+    .dl-vol-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 72%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #e5aa4e, #f7d288);
+      transition: width 70ms ease-out;
+    }
+
+    .dl-vol-osd.is-muted .dl-vol-fill {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .dl-vol-val {
+      min-width: 28px;
+      text-align: right;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      line-height: 1;
+    }
+
     /* ===== 主流三层零白边叠字 60fps 精准逐字染色 + 双槽柔滑交叉切行 ===== */
     .dl-lines {
       width: 100%;
@@ -612,6 +688,11 @@
     </div>
 
     <div class="dl-toast" id="dl-toast" aria-live="polite"></div>
+    <div class="dl-vol-osd" id="dl-vol-osd" aria-live="polite">
+      <span class="dl-vol-ico" id="dl-vol-ico" aria-hidden="true"></span>
+      <span class="dl-vol-track" aria-hidden="true"><span class="dl-vol-fill" id="dl-vol-fill"></span></span>
+      <span class="dl-vol-val" id="dl-vol-val">72%</span>
+    </div>
   </div>
 
   <script>
@@ -632,9 +713,16 @@
     const dualBtn = document.getElementById("dl-dual");
     const fontBtn = document.getElementById("dl-font");
     const toastEl = document.getElementById("dl-toast");
+    const volOsdEl = document.getElementById("dl-vol-osd");
+    const volIcoEl = document.getElementById("dl-vol-ico");
+    const volFillEl = document.getElementById("dl-vol-fill");
+    const volValEl = document.getElementById("dl-vol-val");
 
     const ICON_PLAY = '<path d="M5 3.6l7.5 4.4L5 12.4V3.6z" fill="currentColor" stroke="none"/>';
     const ICON_PAUSE = '<rect x="4.5" y="3.6" width="2.4" height="8.8" rx="1" fill="currentColor" stroke="none"/><rect x="9.1" y="3.6" width="2.4" height="8.8" rx="1" fill="currentColor" stroke="none"/>';
+    const ICO_VOL_MUTE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9.4h3.1L11.4 6v12l-4.3-3.4H4z"/><path d="M15 9.5l5 5M20 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+    const ICO_VOL_LOW = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9.4h3.1L11.4 6v12l-4.3-3.4H4z"/><path d="M15 8.8a4.4 4.4 0 0 1 0 6.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+    const ICO_VOL_HIGH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9.4h3.1L11.4 6v12l-4.3-3.4H4z"/><path d="M14.8 8.7a4.5 4.5 0 0 1 0 6.6M17.5 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
     const DEFAULT_BASE_LIGHT = "#ffffff";
     const DEFAULT_BASE_DARK = "#1b2028";
@@ -656,8 +744,27 @@
     let resizeEdgeEl = null;
 
     let toastTimer = 0;
+    let volOsdTimer = 0;
+    let curVolPos = 0.72;
+    let curVolMuted = false;
+    let volSyncBlockedUntil = 0;
+    let wheelVolAccum = 0;
+    let wheelVolLastAt = 0;
+    let volSendTimer = 0;
+    let volPendingPos = null;
+    let volLastSentAt = 0;
+
+    const hideVolumeOsd = () => {
+      if (volOsdTimer) {
+        clearTimeout(volOsdTimer);
+        volOsdTimer = 0;
+      }
+      volOsdEl?.classList.remove("is-show");
+    };
+
     const showToast = (msg) => {
       if (!toastEl) return;
+      hideVolumeOsd();
       toastEl.textContent = msg;
       toastEl.classList.add("is-show");
       if (toastTimer) clearTimeout(toastTimer);
@@ -665,6 +772,56 @@
         toastEl.classList.remove("is-show");
       }, 950);
     };
+
+    const paintVolumeOsd = (pos, muted, show) => {
+      const p = Math.max(0, Math.min(1, Number(pos) || 0));
+      const isMuted = Boolean(muted) || p <= 0.032;
+      const eff = isMuted ? 0 : p;
+      const pct = Math.round(eff * 100);
+      curVolPos = p;
+      curVolMuted = isMuted;
+      if (volFillEl) volFillEl.style.width = `${pct}%`;
+      if (volValEl) volValEl.textContent = isMuted ? "静音" : `${pct}%`;
+      if (volIcoEl) volIcoEl.innerHTML = isMuted ? ICO_VOL_MUTE : pct < 48 ? ICO_VOL_LOW : ICO_VOL_HIGH;
+      if (volOsdEl) volOsdEl.classList.toggle("is-muted", isMuted);
+      if (show && volOsdEl) {
+        if (toastTimer) {
+          clearTimeout(toastTimer);
+          toastTimer = 0;
+        }
+        toastEl?.classList.remove("is-show");
+        volOsdEl.classList.add("is-show");
+        if (volOsdTimer) clearTimeout(volOsdTimer);
+        volOsdTimer = setTimeout(() => {
+          volOsdEl.classList.remove("is-show");
+          volOsdTimer = 0;
+        }, 1050);
+      }
+    };
+
+    const sendVolumeCoalesced = (pos) => {
+      const now = Date.now();
+      volPendingPos = pos;
+      if (!volSendTimer && now - volLastSentAt >= 32) {
+        volLastSentAt = now;
+        const val = volPendingPos;
+        volPendingPos = null;
+        api?.setVolume?.(val);
+        return;
+      }
+      if (!volSendTimer) {
+        volSendTimer = setTimeout(() => {
+          volSendTimer = 0;
+          if (volPendingPos === null) return;
+          volLastSentAt = Date.now();
+          const val = volPendingPos;
+          volPendingPos = null;
+          api?.setVolume?.(val);
+        }, 35);
+      }
+    };
+
+    paintVolumeOsd(curVolPos, curVolMuted, false);
 
     const isValidHex = (hex) => /^#[0-9a-f]{6}$/i.test(String(hex || "").trim());
     const hexToRgb = (hex) => {
@@ -929,10 +1086,43 @@
     edgeR.addEventListener("pointercancel", endResize);
 
     wrapEl.addEventListener("wheel", (e) => {
-      if (isLocked) return;
+      if (isLocked || isDragging || isResizing) return;
       e.preventDefault();
-      fontSize += e.deltaY < 0 ? 2 : -2;
-      applyFontSize(false);
+      if (e.ctrlKey) {
+        fontSize += e.deltaY < 0 ? 2 : -2;
+        applyFontSize(false);
+        return;
+      }
+      const modeScale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 120 : 1;
+      const dy = e.deltaY * modeScale;
+      if (!Number.isFinite(dy) || dy === 0) return;
+
+      const now = Date.now();
+      let steps = 0;
+      if (Math.abs(dy) >= 40) {
+        // 标准有刻度的鼠标滚轮：每格稳定 ±5%，绝不因 Windows deltaY=100/120 连跳 3 格
+        steps = dy < 0 ? 1 : -1;
+        wheelVolAccum = 0;
+      } else {
+        // 高精度触控板连续微增量：按方向累加，每满 36px 步进 1 格
+        if (now - wheelVolLastAt > 180 || (wheelVolAccum !== 0 && Math.sign(wheelVolAccum) !== Math.sign(dy))) {
+          wheelVolAccum = 0;
+        }
+        wheelVolAccum += dy;
+        while (Math.abs(wheelVolAccum) >= 36) {
+          steps += wheelVolAccum < 0 ? 1 : -1;
+          wheelVolAccum -= Math.sign(wheelVolAccum) * 36;
+        }
+      }
+      wheelVolLastAt = now;
+      if (!steps) return;
+
+      const base = curVolMuted ? 0 : curVolPos;
+      let next = Math.max(0, Math.min(1, Math.round((base + steps * 0.05) * 100) / 100));
+      if (next <= 0.032) next = 0;
+      volSyncBlockedUntil = now + 280;
+      paintVolumeOsd(next, next <= 0.032, true);
+      sendVolumeCoalesced(next);
     }, { passive: false });
 
     wrapEl.addEventListener("dblclick", (e) => {
@@ -988,9 +1178,16 @@
       } else {
         endDrag();
         endResize();
+        hideVolumeOsd();
         requestAnimationFrame(reportLockPill);
         if (changed) showToast("已锁定 · 悬停或 Ctrl+Alt+E 解锁");
       }
+    });
+
+    api?.onVolumeState?.((st) => {
+      if (!st || typeof st !== "object") return;
+      if (Date.now() < volSyncBlockedUntil) return;
+      paintVolumeOsd(st.volumePos, st.muted, false);
     });
 
     api?.onLockHover((hovered) => {

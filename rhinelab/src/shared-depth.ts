@@ -10,6 +10,9 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 export class SharedDepthAO extends SSAOPass {
   private packed: THREE.Texture;
   private sharing = true;
+  get isSharing() {
+    return this.sharing;
+  }
   private savedColor = new THREE.Color();
   private depthClear = new Float32Array([1, 1, 1, 1]);
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, kernel = 32) {
@@ -120,9 +123,9 @@ export class SharedDepthBokeh extends BokehPass {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
     (this.materialBokeh.uniforms as Record<string, { value: any }>).aspect.value = this.width / Math.max(1, this.height);
-    // SharedDepthAO 开启时直接复用 packedDepth，将 _renderTargetDepth 压至 1×1 省去 ~35 MB 僵尸显存
+    // SharedDepthAO 开启且确实持有 packedDepth 时直接复用，将 _renderTargetDepth 压至 1×1 省去 ~35 MB 僵尸显存
     const ao = this.source();
-    if (!ao.enabled) {
+    if (!ao.enabled || !ao.isSharing) {
       super.setSize(this.width, this.height);
     } else {
       const rt = (this as unknown as { _renderTargetDepth?: THREE.WebGLRenderTarget })._renderTargetDepth;
@@ -131,8 +134,9 @@ export class SharedDepthBokeh extends BokehPass {
   }
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number, mask: boolean) {
     const ao = this.source(), uniforms = this.uniforms as Record<string, {value: any}>;
-    // Lower resolution AO must retain the original full resolution depth pass; tolerate 1px float rounding from composer.setSize.
-    if (!ao.enabled || Math.abs(ao.width - this.width) > 1 || Math.abs(ao.height - this.height) > 1) {
+    const sharedDepthTex = ao.isSharing ? ao.normalRenderTarget.textures[1] : undefined;
+    // Lower resolution AO or disabled depth-sharing must retain the original full resolution depth pass; tolerate 1px float rounding from composer.setSize.
+    if (!ao.enabled || !sharedDepthTex || Math.abs(ao.width - this.width) > 1 || Math.abs(ao.height - this.height) > 1) {
       const rt = (this as unknown as { _renderTargetDepth?: THREE.WebGLRenderTarget })._renderTargetDepth;
       if (rt && (rt.width !== this.width || rt.height !== this.height)) {
         rt.setSize(this.width, this.height);
@@ -140,7 +144,7 @@ export class SharedDepthBokeh extends BokehPass {
       return super.render(renderer, write, read, delta, mask);
     }
     const originalDepth = uniforms.tDepth.value;
-    uniforms.tDepth.value = ao.normalRenderTarget.textures[1];
+    uniforms.tDepth.value = sharedDepthTex;
     uniforms.tColor.value = read.texture;
     uniforms.nearClip.value = (this.camera as THREE.PerspectiveCamera).near;
     uniforms.farClip.value = (this.camera as THREE.PerspectiveCamera).far;

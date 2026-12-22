@@ -116,7 +116,11 @@
   );
 }
 
-/* ===== 悬浮透明桌面模式：隐藏默认暗幕，改由可调透明度 --imm-float-bg-alpha 驱动 ===== */
+/* ===== 悬浮透明桌面模式：隐藏默认暗幕，改由独立「桌面压暗」与「四周暗角」双层驱动 ===== */
+.imm-overlay[data-bg-mode="floating"] {
+  --imm-theme-dur: 220ms;
+  --imm-theme-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
 .imm-overlay[data-bg-mode="floating"]::before,
 .imm-overlay[data-bg-mode="floating"] .imm-backdrop {
   opacity: 0 !important;
@@ -129,14 +133,30 @@
   pointer-events: none;
   opacity: 0;
   border-radius: 22px;
-  background: rgba(8, 14, 22, var(--imm-float-bg-alpha, 0));
-  transition: opacity 260ms ease, background-color 180ms ease;
+  overflow: hidden;
+  background: rgba(6, 10, 16, var(--imm-float-bg-alpha, 0));
+  transition: opacity 240ms ease, background-color 140ms ease;
+}
+.imm-float-veil::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 82% 78% at 50% 50%,
+    rgba(4, 7, 12, 0) 34%,
+    rgba(4, 7, 12, calc(var(--imm-float-vignette, 0) * 0.36)) 68%,
+    rgba(3, 5, 10, calc(var(--imm-float-vignette, 0) * 0.88)) 100%
+  );
+}
+body.imm-desktop-stage-full .imm-float-veil,
+body.is-win-maximized .imm-float-veil,
+body:fullscreen .imm-float-veil {
+  border-radius: 0 !important;
 }
 .imm-overlay[data-bg-mode="floating"] .imm-float-veil {
   opacity: 1;
-}
-.imm-overlay[data-bg-mode="floating"].is-light-surface .imm-float-veil {
-  background: rgba(246, 242, 235, var(--imm-float-bg-alpha, 0));
 }
 .imm-overlay[data-bg-mode="floating"] .imm-canvas-host {
   opacity: var(--imm-float-text-alpha, 1);
@@ -148,7 +168,7 @@
   position: absolute;
   top: 74px;
   left: 50%;
-  transform: translateX(-50%) translateY(-6px);
+  transform: translateX(-50%) translateY(-14px);
   z-index: 6;
   display: none;
   align-items: center;
@@ -165,7 +185,9 @@
   pointer-events: none;
   transition: opacity 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
   max-width: calc(100vw - 32px);
-  flex-wrap: wrap;
+  width: max-content;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   justify-content: center;
 }
 .imm-overlay.is-open[data-bg-mode="floating"]:not(.is-preview-floating) .imm-float-bar {
@@ -178,11 +200,15 @@
   display: none !important;
 }
 .imm-overlay.is-hud-idle[data-bg-mode="floating"] .imm-float-bar,
-body.imm-desktop-stage-locked:not(.imm-float-top-reveal) .imm-overlay[data-bg-mode="floating"] .imm-float-bar,
+body.imm-desktop-stage-locked:not(.imm-float-top-reveal) .imm-overlay[data-bg-mode="floating"] .imm-float-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateX(-50%) translateY(-14px);
+}
 body.imm-desktop-stage-locked:not(.imm-float-top-reveal) .imm-overlay[data-bg-mode="floating"] .imm-hud {
   opacity: 0 !important;
   pointer-events: none !important;
-  transform: translateX(-50%) translateY(-8px);
+  transform: translateY(-14px);
 }
 body.imm-desktop-stage-locked.imm-float-top-reveal .imm-overlay[data-bg-mode="floating"] .imm-hud {
   opacity: 1 !important;
@@ -209,8 +235,14 @@ body.imm-desktop-stage-locked.imm-float-top-reveal .imm-overlay[data-bg-mode="fl
   font-weight: 600;
   color: rgba(243, 196, 133, 0.9);
   cursor: grab;
-  padding: 0 4px;
+  padding: 2px 6px;
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: no-drag;
+}
+.imm-overlay.is-float-dragging .imm-float-grip {
+  cursor: grabbing;
 }
 .imm-overlay.is-light-surface .imm-float-grip {
   color: #8b5d2f;
@@ -493,7 +525,7 @@ body.is-desktop .imm-hud-drag-gap {
 }
 .imm-overlay.is-hud-idle .imm-hud {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-14px);
 }
 
 .imm-track-pill {
@@ -1254,33 +1286,33 @@ body:is(.immersive-open, .bar-lyrics-active) #player-bar.has-lyric-crown:not(.co
   overflow: hidden;
 }
 
-/* 眉窗底部 1px 恒定暖金蚀刻细线（取消鼓点闪烁，保持静谧器物感） */
+/* 眉窗底部极轻内缩呼吸淡线（左右内缩 10%，不把胶囊硬切成上下两半） */
 body:is(.immersive-open, .bar-lyrics-active) #player-bar.has-lyric-crown:not(.compact) .pb-lyric-crown::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 10%;
+  right: 10%;
   bottom: 0;
   height: 1px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.06) 14%,
-    rgba(243, 192, 136, 0.16) 50%,
-    rgba(255, 255, 255, 0.06) 86%,
+    rgba(255, 255, 255, 0.045) 18%,
+    rgba(243, 192, 136, 0.085) 50%,
+    rgba(255, 255, 255, 0.045) 82%,
     transparent 100%
   );
   pointer-events: none;
 }
 
-/* 透视磁带 / 暖白沙滩浅色主题下自动适配深墨色文字与静谧浅金细线 */
+/* 透视磁带 / 暖白沙滩浅色主题下极轻内缩淡线，保持整条一体呼吸感 */
 html:not([data-dark-surface="true"]) body:is(.immersive-open:not(.immersive-dark-canvas), .bar-lyrics-active:not(.immersive-open)) #player-bar.has-lyric-crown:not(.compact) .pb-lyric-crown::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(29, 26, 22, 0.07) 14%,
-    rgba(155, 114, 71, 0.20) 50%,
-    rgba(29, 26, 22, 0.07) 86%,
+    rgba(29, 26, 22, 0.042) 18%,
+    rgba(155, 114, 71, 0.075) 50%,
+    rgba(29, 26, 22, 0.042) 82%,
     transparent 100%
   );
 }
@@ -1317,6 +1349,11 @@ html:not([data-dark-surface="true"]) body.bar-lyrics-active:not(.immersive-open)
 .pb-compact-lyric.is-idle .pb-lc-dot {
   opacity: 0.45;
   box-shadow: none;
+}
+
+/* 迷你胶囊模式下彻底隐藏左侧橙点，让居中双行歌词与译文完全对称无干扰 */
+.pb-compact-lyric .pb-lc-dot {
+  display: none !important;
 }
 
 .pb-lc-idx {
@@ -1430,7 +1467,7 @@ html:not([data-dark-surface="true"]) body.bar-lyrics-active:not(.immersive-open)
 body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown {
   /* 舒展单排胶囊比例：宽 404px、总高 52px，上下左右呼吸充裕 */
   width: min(404px, 86vw);
-  padding: 10px 22px;
+  padding: 8px 22px 12px;
 }
 
 /* 小胶囊专属大画幅实心渐变声波：仅在鼠标移开展示歌词且播放时浮现，移入立刻淡出 */
@@ -1446,13 +1483,16 @@ body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown
   transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-body:is(.immersive-open, .bar-lyrics-active)[data-audio-fx="on"] #player-bar.compact.has-lyric-crown.is-playing:not(:hover):not(:has(:focus-visible)) .pb-compact-spectrum {
+body:is(.immersive-open, .bar-lyrics-active)[data-audio-fx="on"] #player-bar.compact.has-lyric-crown.is-playing:not(:hover):not(:has(:focus-visible)):not(:has(.pb-seek.dragging, .pb-volume.dragging)) .pb-compact-spectrum {
   opacity: 1;
 }
 
-/* 胶囊常态展示歌词时隐藏底部细进度条（由实心渐变声波的已播/未播分区优雅承接进度感）；悬停操作时浮现拖拽轨 */
-body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)) .pb-bottom {
+/* 胶囊常态展示歌词时隐藏底部细进度条（由实心渐变声波的已播/未播分区优雅承接进度感）；悬停或拖拽进度期间始终保持可见可拖 */
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)):not(:has(.pb-seek.dragging, .pb-volume.dragging)) .pb-bottom {
   opacity: 0;
+}
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)):not(:has(.pb-seek.dragging, .pb-volume.dragging)) .pb-seek {
+  pointer-events: none;
 }
 
 body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown .pb-compact-peek {
@@ -1466,14 +1506,14 @@ body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 常态（鼠标未悬停）：隐藏控件，居中显现胶囊内嵌歌词（仅 :hover 或键盘 :focus-visible 切回控件，防止点击收起按钮后焦点粘住隐藏歌词） */
-body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)) .pb-transport {
+/* 常态（鼠标未悬停且未拖动滑块）：隐藏控件，居中显现胶囊内嵌歌词（防止点击收起按钮后焦点粘住隐藏歌词，同时确保拖出胶囊边界不断流） */
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)):not(:has(.pb-seek.dragging, .pb-volume.dragging)) .pb-transport {
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.95);
   pointer-events: none;
 }
 
-body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)) .pb-extras {
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:not(:hover):not(:has(:focus-visible)):not(:has(.pb-seek.dragging, .pb-volume.dragging)) .pb-extras {
   opacity: 0;
   transform: scale(0.97);
   pointer-events: none;
@@ -1499,7 +1539,8 @@ body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown
 }
 
 body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:hover .pb-compact-lyric,
-body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:has(:focus-visible) .pb-compact-lyric {
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:has(:focus-visible) .pb-compact-lyric,
+body:is(.immersive-open, .bar-lyrics-active) #player-bar.compact.has-lyric-crown:has(.pb-seek.dragging, .pb-volume.dragging) .pb-compact-lyric {
   opacity: 0;
   transform: translateY(-3px);
 }
@@ -1730,26 +1771,26 @@ body.immersive-open :is(
   transition: opacity 260ms ease !important;
 }
 
-/* 影院暗幕模式下，若主站原为亮色主题，也让底部玻璃播放条自动融进暗调影院氛围（纯 background-color 确保暗↔亮 980ms 同频插值） */
+/* 影院暗幕模式下：极简无框柔影（提亮微炭哑光面 + 深羽化浮空投影，零硬边线零反光条，暗底也能清晰离地） */
 body.immersive-dark-canvas #player-bar {
-  background-color: rgba(16, 19, 25, 0.84);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 100%);
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(24, 30, 40, 0.90);
+  background-image: none;
+  border-color: transparent;
   color: #edeae4;
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 6px 20px rgba(0, 0, 0, 0.36),
+    0 24px 62px rgba(0, 0, 0, 0.58);
 }
 
-/* 石英宣纸等浅色光学画布下，即便主站为深海暗色主题，底部玻璃播放条也与画布 980ms 同频渐亮为暖砂浅色毛玻璃 */
+/* 石英宣纸 / 蜡笔浅水等浅色画布下：极简无框柔影（洁净暖白哑光面 + 柔和广域浮空阴影，完全去掉死板灰边框） */
 body.immersive-light-canvas #player-bar {
-  background-color: rgba(247, 242, 234, 0.86);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 100%);
-  border-color: rgba(22, 24, 22, 0.13);
+  background-color: rgba(252, 250, 247, 0.92);
+  background-image: none;
+  border-color: transparent;
   color: #181a18;
   box-shadow:
-    0 18px 46px rgba(42, 32, 20, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+    0 2px 10px rgba(24, 28, 36, 0.045),
+    0 18px 46px rgba(24, 28, 36, 0.095);
 }
 body.immersive-light-canvas #player-bar .pb-icon {
   color: rgba(24, 26, 24, 0.76);
@@ -1768,7 +1809,7 @@ body.immersive-light-canvas #player-bar .pb-play {
 }
 body.immersive-light-canvas #player-bar .pb-text-btn {
   color: #181a18;
-  border-color: rgba(24, 26, 24, 0.18);
+  border-color: rgba(24, 26, 24, 0.12);
 }
 body.immersive-light-canvas #player-bar .pb-seek,
 body.immersive-light-canvas #player-bar .pb-volume {
@@ -1795,16 +1836,18 @@ body.immersive-light-canvas #player-bar.has-lyric-crown:not(.compact) .pb-lyric-
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(22, 24, 22, 0.08) 14%,
-    rgba(155, 114, 71, 0.22) 50%,
-    rgba(22, 24, 22, 0.08) 86%,
+    rgba(22, 24, 22, 0.042) 18%,
+    rgba(155, 114, 71, 0.075) 50%,
+    rgba(22, 24, 22, 0.042) 82%,
     transparent 100%
   );
 }
 body.immersive-light-canvas #player-bar .pb-vol-pop {
-  background: linear-gradient(180deg, rgba(249, 244, 236, 0.94) 0%, rgba(240, 234, 224, 0.97) 100%);
-  border-color: rgba(22, 24, 22, 0.13);
-  box-shadow: 0 18px 42px rgba(42, 32, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: rgba(252, 250, 247, 0.96);
+  border-color: transparent;
+  box-shadow:
+    0 2px 10px rgba(24, 28, 36, 0.05),
+    0 16px 38px rgba(24, 28, 36, 0.12);
 }
 body.immersive-light-canvas #player-bar .pb-vol-val {
   color: rgba(22, 24, 22, 0.68);
@@ -2204,6 +2247,10 @@ body.immersive-dark-canvas #player-bar #pb-immersive[aria-pressed="true"] {
   transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
 }
 
+.imm-bg-card[hidden] {
+  display: none !important;
+}
+
 .imm-bg-card[data-bg-card="floating"] {
   grid-column: 1 / -1;
   flex-direction: row;
@@ -2216,6 +2263,55 @@ body.immersive-dark-canvas #player-bar #pb-immersive[aria-pressed="true"] {
   width: 68px;
   height: 30px;
   flex: none;
+  background:
+    repeating-conic-gradient(rgba(255, 255, 255, 0.16) 0% 25%, rgba(255, 255, 255, 0.035) 0% 50%) 0 0 / 10px 10px;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.imm-bg-card[data-bg-card="floating"] .imm-bg-thumb::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 7px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  background: rgba(246, 248, 252, 0.80);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+
+.imm-bg-card[data-bg-card="water"] {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+}
+
+.imm-bg-card[data-bg-card="water"] .imm-bg-thumb {
+  width: 68px;
+  height: 32px;
+  flex: none;
+  background:
+    radial-gradient(circle at 30% 44%, rgba(114, 174, 244, 0.36) 0%, transparent 50%),
+    radial-gradient(circle at 72% 60%, rgba(76, 134, 212, 0.30) 0%, transparent 54%),
+    linear-gradient(135deg, #0b1422 0%, #162842 56%, #0a101a 100%);
+}
+
+.imm-bg-card[data-bg-card="water"] .imm-bg-thumb::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(182, 220, 255, 0.38);
+  box-shadow: 0 0 0 4px rgba(162, 208, 255, 0.14);
+  pointer-events: none;
 }
 
 .imm-bg-card:hover {
@@ -2821,6 +2917,34 @@ body.immersive-dark-canvas #player-bar #pb-immersive[aria-pressed="true"] {
   color: #161816;
 }
 
+.imm-overlay.is-light-surface .imm-bg-thumb {
+  border-color: rgba(22, 24, 22, 0.14);
+}
+
+.imm-overlay.is-light-surface .imm-bg-card[data-bg-card="floating"] .imm-bg-thumb {
+  background:
+    repeating-conic-gradient(rgba(22, 24, 22, 0.14) 0% 25%, rgba(255, 255, 255, 0.80) 0% 50%) 0 0 / 10px 10px;
+  border-color: rgba(22, 24, 22, 0.18);
+}
+
+.imm-overlay.is-light-surface .imm-bg-card[data-bg-card="floating"] .imm-bg-thumb::after {
+  background: rgba(24, 28, 36, 0.78);
+  box-shadow: 0 2px 6px rgba(24, 28, 36, 0.22);
+}
+
+.imm-overlay.is-light-surface .imm-bg-card[data-bg-card="water"] .imm-bg-thumb {
+  background:
+    radial-gradient(circle at 30% 44%, rgba(142, 198, 252, 0.56) 0%, transparent 52%),
+    radial-gradient(circle at 72% 60%, rgba(118, 178, 246, 0.44) 0%, transparent 56%),
+    linear-gradient(135deg, #f5fafe 0%, #e1effc 58%, #f8fbff 100%);
+  border-color: rgba(36, 86, 152, 0.18);
+}
+
+.imm-overlay.is-light-surface .imm-bg-card[data-bg-card="water"] .imm-bg-thumb::after {
+  border-color: rgba(34, 98, 186, 0.34);
+  box-shadow: 0 0 0 5px rgba(72, 138, 224, 0.12);
+}
+
 .imm-overlay.is-light-surface .imm-studio-close,
 .imm-overlay.is-light-surface .imm-studio-tabs,
 .imm-overlay.is-light-surface .imm-bg-card,
@@ -3033,11 +3157,99 @@ body.immersive-dark-canvas #player-bar #pb-immersive[aria-pressed="true"] {
   text-overflow: ellipsis;
 }
 
-/* 单排 5 通道精巧色井矩阵（彻底取代 5 条冗长表单行） */
+/* 2x2 预设风格条 */
+.imm-color-presets[hidden] {
+  display: none !important;
+}
+
+/* 单排 5 通道精巧色井矩阵（蜡笔模式自动精简为对称双色井：主色墨 + 交替色） */
 .imm-color-dock {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
+}
+
+.imm-studio-drawer.is-crayon-mode .imm-color-dock {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.imm-studio-drawer.is-crayon-mode .imm-color-well {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  gap: 9px;
+}
+
+.imm-color-well[hidden] {
+  display: none !important;
+}
+
+/* 蜡笔景深原生微调区、悬浮画布调校区与手写体置顶分组 */
+.imm-crayon-motion-panel,
+.imm-float-studio-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.imm-crayon-motion-panel[hidden],
+.imm-float-studio-panel[hidden] {
+  display: none !important;
+}
+
+.imm-crayon-font-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.imm-crayon-font-section[hidden] {
+  display: none !important;
+}
+
+.imm-crayon-font-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: rgba(243, 239, 231, 0.45);
+}
+
+.imm-crayon-font-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.imm-crayon-font-divider[hidden] {
+  display: none !important;
+}
+
+.imm-font-card.is-crayon-hw .imm-font-card-spec {
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+}
+
+.imm-overlay.is-light-surface .imm-crayon-motion-panel,
+.imm-overlay.is-light-surface .imm-float-studio-panel {
+  border-top-color: rgba(22, 24, 22, 0.10);
+}
+
+.imm-overlay.is-light-surface .imm-crayon-font-divider {
+  color: rgba(22, 24, 22, 0.46);
+}
+
+.imm-overlay.is-light-surface .imm-crayon-font-divider::after {
+  background: rgba(22, 24, 22, 0.10);
 }
 
 .imm-color-well {

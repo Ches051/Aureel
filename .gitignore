@@ -45,3 +45,11 @@
 # Exclude heavy offline Blender raw PBR studio textures & workfile (keep generator/baker scripts + baked runtime assets)
 /rhinelab/blender/textures/
 /rhinelab/blender/aureel_cassette_player.blend
+/rhinelab/public/_font_lab/
+
+# Exclude local standalone preview/sandbox harness pages
+/rhinelab/crayon.html
+/rhinelab/font-compare.html
+/rhinelab/player-bar-preview.html
+/rhinelab/src/player-bar-preview.ts
+/rhinelab/src/immersive/crayon/crayon-lab.ts

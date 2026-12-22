@@ -2583,16 +2583,21 @@ export class ArchiveScene {
     if (this.ao.width !== aoTargetW || this.ao.height !== aoTargetH) {
       this.ao.setSize(aoTargetW, aoTargetH);
     }
-    this.ao.setSharing(this.ao.enabled && this.bokeh.enabled && this.quality.aoResolution === 1 && !this.superPerformance);
+    const wantSharedDepth =
+      this.quality.aoSamples > 0 &&
+      this.quality.depthOfField > 0 &&
+      this.quality.aoResolution === 1 &&
+      !this.superPerformance;
+    this.ao.setSharing(wantSharedDepth);
     this.container.dataset.renderQuality = JSON.stringify({
       ...JSON.parse(this.container.dataset.renderQuality!),
-      aoSamples: this.ao.enabled ? this.aoKernelSize : 0,
+      aoSamples: this.quality.aoSamples > 0 ? this.aoKernelSize : 0,
       aoWidth: this.ao.width,
       aoHeight: this.ao.height,
       shadows: this.renderer.shadowMap.enabled
         ? this.light.shadow.mapSize.x
         : 0,
-      depthOfField: this.bokeh.enabled ? this.quality.depthOfField : 0,
+      depthOfField: this.quality.depthOfField,
     });
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -4309,10 +4314,11 @@ export class ArchiveScene {
     const effectiveAperture = cinematic
       ? (THREE.MathUtils.lerp(0.00024, 0.00054, detail) * this.quality.depthOfField) / 100
       : matrixAperture * (1 - detailSharp);
+    const detailBlocksDofAo = !cinematic && detailSharp >= 0.85;
     bokehUniforms.focus.value = this.smoothFocusDist;
     bokehUniforms.aperture.value = effectiveAperture;
-    this.bokeh.enabled = this.quality.depthOfField > 0 && effectiveAperture > 0.00001;
-    this.ao.enabled = this.quality.aoSamples > 0 && (Boolean(cinematic) || detailSharp < 0.85);
+    this.bokeh.enabled = !detailBlocksDofAo && this.quality.depthOfField > 0 && effectiveAperture > 0.00001;
+    this.ao.enabled = !detailBlocksDofAo && this.quality.aoSamples > 0;
     this.smaa.enabled = this.quality.antialias === "smaa" || (!cinematic && detail > 0.35);
     this.renderer.info.reset();
     // Keep all simulation and picking current. Reuse the composited canvas only

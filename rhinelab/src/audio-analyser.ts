@@ -105,6 +105,18 @@ let smoothClockRawAtMs = 0;
 let smoothClockLastReturn = 0;
 let smoothClockWasPlaying = false;
 
+/** 手动拖拽或切段 seek 后立刻硬同步锁相时钟，彻底杜绝首帧回弹 */
+export function resetSmoothAudioClock(timeSec = 0) {
+  const safe = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+  const nowMs = performance.now();
+  smoothClockAudio = safe;
+  smoothClockPerfMs = nowMs;
+  smoothClockLastRaw = safe;
+  smoothClockRawAtMs = nowMs;
+  smoothClockLastReturn = safe;
+  smoothClockWasPlaying = false;
+}
+
 /**
  * 高精度单调锁相音频时钟（对标 AMLL / Apple Music Web）：
  * - 消除 HTMLAudioElement.currentTime 每 20~250ms 阶梯跳变导致的进度条跳格与逐字抖动；

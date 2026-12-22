@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("__WALNUT_LYRICS__", {
   sendAction: (action) => ipcRenderer.send("lyrics:action", String(action || "")),
+  setVolume: (pos) => ipcRenderer.send("lyrics:set-volume", Number(pos)),
   setLocked: (locked) => ipcRenderer.send("lyrics:set-locked", Boolean(locked)),
   setTempInteractive: (interactive) => ipcRenderer.send("lyrics:temp-interactive", Boolean(interactive)),
   startDrag: (screenX, screenY) => ipcRenderer.send("lyrics:drag-start", { screenX, screenY }),
@@ -45,5 +46,11 @@ contextBridge.exposeInMainWorld("__WALNUT_LYRICS__", {
     const listener = (_event, hovered) => cb(Boolean(hovered));
     ipcRenderer.on("lyrics:lock-hover", listener);
     return () => ipcRenderer.removeListener("lyrics:lock-hover", listener);
+  },
+  onVolumeState: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = (_event, payload) => cb(payload);
+    ipcRenderer.on("lyrics:volume-state", listener);
+    return () => ipcRenderer.removeListener("lyrics:volume-state", listener);
   },
 });

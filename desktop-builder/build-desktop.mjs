@@ -163,7 +163,9 @@ const PRUNE_WEB_REL = new Set([
   "assets/cassette-tape3d.glb.bak",
   "assets/cassette-tape3d.glb.bak2",
   "audio/reminder.mp3",
+  "lyrics/reminder.json",
 ]);
+const PRUNE_WEB_PREFIXES = ["_font_lab/"];
 
 function copyDirClean(src, dest, filterFn) {
   fs.mkdirSync(dest, { recursive: true });
@@ -430,7 +432,9 @@ console.log(`[4/6] Bundled source mods: ${bundledIds.length ? bundledIds.join(",
 const distDir = path.join(RHINELAB, "dist");
 copyDirClean(distDir, path.join(appDir, "web"), (srcP) => {
   const rel = path.relative(distDir, srcP).replaceAll("\\", "/");
-  return !PRUNE_WEB_REL.has(rel);
+  if (PRUNE_WEB_REL.has(rel)) return false;
+  if (rel === "_font_lab" || PRUNE_WEB_PREFIXES.some((p) => rel.startsWith(p))) return false;
+  return true;
 });
 
 // 写入运行期构建指纹到打包产物 resources/app/app-meta.json（用于增量更新自动判定 Electron 与字体兼容性）

@@ -354,6 +354,9 @@ let lyricsColorState = { customPlayed: "", customUnplayed: "", inkMode: "light" 
 let desktopStageActive = false;
 let desktopStagePinned = true;
 let desktopStageLocked = false;
+let desktopStageTempInteractive = false;
+let desktopStageCursorTimer = null;
+let lastDesktopStageCursorKey = "";
 let desktopStageFull = false;
 let gameFullscreenShieldActive = false;
 let gameGuardTimer = null;
@@ -1505,13 +1508,88 @@ function applyLyricsMousePolicy() {
 
 function applyDesktopStageMousePolicy() {
   if (!mainWindow || mainWindow.isDestroyed() || !desktopStageActive) return;
-  const passThrough = Boolean(desktopStageLocked || gameFullscreenShieldActive);
+  // 全屏/无边框游戏且隐藏系统鼠标时（锁视角游戏）强制 100% OS 穿透；正常桌面态下允许三区智能交互（底栏/顶栏/弹窗永不锁死）
+  const passThrough = gameFullscreenShieldActive
+    ? true
+    : desktopStageLocked
+      ? !desktopStageTempInteractive
+      : false;
   try {
-    mainWindow.setFocusable(!passThrough);
-    mainWindow.setIgnoreMouseEvents(passThrough);
+    // 仅全屏游戏防打扰盾禁用焦点；常规桌面悬浮保持 focusable（WS_EX_TRANSPARENT 已保证中间区穿透不抢焦点），杜绝首击丢失或 ESC 失灵
+    mainWindow.setFocusable(!gameFullscreenShieldActive);
+    if (passThrough) {
+      if (gameFullscreenShieldActive) {
+        mainWindow.setIgnoreMouseEvents(true);
+      } else {
+        mainWindow.setIgnoreMouseEvents(true, { forward: true });
+      }
+    } else {
+      mainWindow.setIgnoreMouseEvents(false);
+    }
   } catch {
     /* ignore */
   }
+}
+
+function stopDesktopStageCursorWatch() {
+  if (desktopStageCursorTimer) {
+    clearInterval(desktopStageCursorTimer);
+    desktopStageCursorTimer = null;
+  }
+  lastDesktopStageCursorKey = "";
+  if (desktopStageTempInteractive) {
+    desktopStageTempInteractive = false;
+  }
+}
+
+function tickDesktopStageCursorOnce() {
+  if (!desktopStageActive || !desktopStageLocked || !mainWindow || mainWindow.isDestroyed() || isQuitting) {
+    stopDesktopStageCursorWatch();
+    return;
+  }
+  const { cursorVisible, anyMouseDown } = readCursorInteractionState();
+  // 全屏游戏锁视角（隐藏鼠标）→ 立刻归位穿透，绝不打扰游戏准星
+  if (gameFullscreenShieldActive || !cursorVisible) {
+    if (desktopStageTempInteractive) {
+      desktopStageTempInteractive = false;
+      applyDesktopStageMousePolicy();
+    }
+    if (lastDesktopStageCursorKey !== "shield") {
+      lastDesktopStageCursorKey = "shield";
+      try {
+        mainWindow.webContents.send("win:desktop-stage-cursor", { x: -9999, y: -9999, inWin: false, anyMouseDown: false });
+      } catch {
+        /* ignore */
+      }
+    }
+    return;
+  }
+  let pt;
+  let cb;
+  try {
+    pt = screen.getCursorScreenPoint();
+    cb = mainWindow.getContentBounds();
+  } catch {
+    return;
+  }
+  const rx = pt.x - cb.x;
+  const ry = pt.y - cb.y;
+  const inWin = rx >= 0 && rx <= cb.width && ry >= 0 && ry <= cb.height;
+  const key = inWin ? `${rx},${ry},${anyMouseDown ? 1 : 0}` : `out,${anyMouseDown ? 1 : 0}`;
+  if (key === lastDesktopStageCursorKey) return;
+  lastDesktopStageCursorKey = key;
+  try {
+    mainWindow.webContents.send("win:desktop-stage-cursor", { x: rx, y: ry, inWin, anyMouseDown });
+  } catch {
+    /* ignore */
+  }
+}
+
+function startDesktopStageCursorWatch() {
+  stopDesktopStageCursorWatch();
+  if (!desktopStageActive || !desktopStageLocked || !mainWindow || mainWindow.isDestroyed() || isQuitting) return;
+  desktopStageCursorTimer = setInterval(tickDesktopStageCursorOnce, 55);
+  tickDesktopStageCursorOnce();
 }
 
 function stopDesktopGameGuard() {
@@ -1694,6 +1772,18 @@ function setLyricsLocked(locked) {
   rebuildTrayMenu();
 }
 
+function pushVolumeStateToLyrics() {
+  if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
+  try {
+    lyricsWindow.webContents.send("lyrics:volume-state", {
+      volumePos: Number.isFinite(Number(trayState.volumePos)) ? trayState.volumePos : 0.72,
+      muted: Boolean(trayState.muted),
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
 function pushLyricsStateToMain() {
   const open = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
   trayState.desktopLyricsOpen = open;
@@ -1808,6 +1898,7 @@ function openLyricsWindow() {
     lyricsWindow.showInactive();
     applyLyricsMousePolicy();
     lyricsWindow.webContents.send("lyrics:lock-state", lyricsLocked);
+    pushVolumeStateToLyrics();
     if (lyricsLocked) startLyricsLockHoverWatch();
     startDesktopGameGuard();
     if (lastLyricPayload) {
@@ -4643,10 +4734,12 @@ function stopMainDrag() {
 
 function setDesktopStageLocked(locked) {
   desktopStageLocked = Boolean(locked) && desktopStageActive;
+  stopDesktopStageCursorWatch();
   if (desktopStageLocked) stopMainDrag();
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (desktopStageActive) {
       applyDesktopStageMousePolicy();
+      if (desktopStageLocked) startDesktopStageCursorWatch();
     } else {
       try {
         mainWindow.setFocusable(true);
@@ -4724,10 +4817,12 @@ function applyDesktopStage(opts) {
     startDesktopGameGuard();
   } else {
     stopMainDrag();
+    stopDesktopStageCursorWatch();
     const wasFull = desktopStageActive && desktopStageFull;
     desktopStageActive = false;
     desktopStageFull = false;
     desktopStageLocked = false;
+    desktopStageTempInteractive = false;
     try {
       mainWindow.setFocusable(true);
       mainWindow.setIgnoreMouseEvents(false);
@@ -4762,48 +4857,73 @@ ipcMain.on("win:desktop-stage-lock", (_event, locked) => {
   setDesktopStageLocked(Boolean(locked));
 });
 
-ipcMain.on("win:desktop-stage-temp-interactive", (_event, _interactive) => {
-  // 游戏防打扰模式：锁定态与全屏游戏态绝不因鼠标划过偷解穿透，避免干扰游戏准星与点击
+ipcMain.on("win:desktop-stage-temp-interactive", (_event, interactive) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (!desktopStageActive || !desktopStageLocked) return;
+  const next = !gameFullscreenShieldActive && Boolean(interactive);
+  if (next === desktopStageTempInteractive) return;
+  desktopStageTempInteractive = next;
   applyDesktopStageMousePolicy();
 });
 
 ipcMain.on("win:drag-start", () => {
   stopMainDrag();
-  if (!mainWindow || mainWindow.isDestroyed() || desktopStageLocked) return;
-  const startedExpanded = isWindowExpanded();
+  if (!mainWindow || mainWindow.isDestroyed() || gameFullscreenShieldActive) return;
+  if (desktopStageActive && desktopStageLocked && !desktopStageTempInteractive) {
+    desktopStageTempInteractive = true;
+    applyDesktopStageMousePolicy();
+  }
+  const startedExpanded = isWindowExpanded() || desktopStageFull;
   const sb = mainWindow.getBounds();
   const sc = screen.getCursorScreenPoint();
   const cursorRatioX = sb.width > 0 ? Math.max(0.12, Math.min(0.88, (sc.x - sb.x) / sb.width)) : 0.5;
+  const cursorOffY = Math.max(18, Math.min(140, sc.y - sb.y));
   mainDragSession = {
     startedExpanded,
     cursorRatioX,
+    cursorOffY,
     sx: sb.x,
     sy: sb.y,
     cx: sc.x,
     cy: sc.y,
     lx: sb.x,
     ly: sb.y,
+    startedAt: Date.now(),
+    releaseTicks: 0,
   };
   mainDragTimer = setInterval(() => {
-    if (!mainDragSession || !mainWindow || mainWindow.isDestroyed() || desktopStageLocked) {
+    if (!mainDragSession || !mainWindow || mainWindow.isDestroyed() || gameFullscreenShieldActive) {
       stopMainDrag();
       return;
+    }
+    if (Date.now() - mainDragSession.startedAt > 60) {
+      const { anyMouseDown } = readCursorInteractionState();
+      if (!anyMouseDown) {
+        mainDragSession.releaseTicks += 1;
+        if (mainDragSession.releaseTicks >= 2) {
+          stopMainDrag();
+          const reconcileFn = mainWindow.__aureelReconcileBounds;
+          if (typeof reconcileFn === "function") reconcileFn(false);
+          return;
+        }
+      } else {
+        mainDragSession.releaseTicks = 0;
+      }
     }
     const cur = screen.getCursorScreenPoint();
     const dx = cur.x - mainDragSession.cx;
     const dy = cur.y - mainDragSession.cy;
     if (mainDragSession.startedExpanded) {
-      // 全屏/最大化态拖顶栏超过 6px 即自动无缝还原为圆角窗并按鼠标横向比例锚定跟手
+      // 全屏/最大化/铺满态拖顶栏超过 6px 即自动无缝还原为圆角窗并按鼠标横向比例锚定跟手
       if (Math.hypot(dx, dy) < 6) return;
       mainDragSession.startedExpanded = false;
+      desktopStageFull = false;
       const getSafeFn = mainWindow.__aureelGetSafeNormalBounds;
       const target = typeof getSafeFn === "function" ? getSafeFn() : { x: 240, y: 120, width: 1440, height: 900 };
       const disp = screen.getDisplayMatching(mainWindow.getBounds());
       const wa = disp.workArea;
       const nx = Math.round(cur.x - target.width * mainDragSession.cursorRatioX);
-      const ny = Math.round(Math.max(wa.y, cur.y - 18));
+      const ny = Math.round(Math.max(wa.y, cur.y - (mainDragSession.cursorOffY || 18)));
       beginBoundsSuppression();
       windowViewMode = "normal";
       preFullscreenMode = "normal";
@@ -4888,7 +5008,8 @@ ipcMain.on("tray-menu:set-volume", (_event, pos) => {
   const clamped = Math.max(0, Math.min(1, Number(pos)));
   if (!Number.isFinite(clamped)) return;
   trayState.volumePos = clamped;
-  trayState.muted = clamped <= 0.005;
+  trayState.muted = clamped <= 0.032;
+  pushVolumeStateToLyrics();
   sendTrayAction(`set-volume:${clamped.toFixed(4)}`);
 });
 
@@ -4926,6 +5047,15 @@ ipcMain.on("lyrics:push", (_event, payload) => {
 
 ipcMain.on("lyrics:action", (_event, action) => {
   sendTrayAction(String(action || ""));
+});
+
+ipcMain.on("lyrics:set-volume", (_event, pos) => {
+  const clamped = Math.max(0, Math.min(1, Number(pos)));
+  if (!Number.isFinite(clamped)) return;
+  trayState.volumePos = clamped;
+  trayState.muted = clamped <= 0.032;
+  pushStateToTrayMenu();
+  sendTrayAction(`set-volume:${clamped.toFixed(4)}`);
 });
 
 ipcMain.on("lyrics:set-locked", (_event, locked) => {
@@ -5095,6 +5225,8 @@ ipcMain.on("tray:update-state", (_event, payload) => {
   const prevTitle = trayState.title;
   const prevArtist = trayState.artist;
   const prevPlaying = trayState.playing;
+  const prevVolumePos = trayState.volumePos;
+  const prevMuted = trayState.muted;
   trayState = {
     title: String(payload.title || "AUREEL"),
     artist: String(payload.artist || ""),
@@ -5107,6 +5239,9 @@ ipcMain.on("tray:update-state", (_event, payload) => {
     muted: payload.muted === undefined ? trayState.muted : Boolean(payload.muted),
   };
   rebuildTrayMenu();
+  if (Math.abs(trayState.volumePos - prevVolumePos) > 0.002 || trayState.muted !== prevMuted) {
+    pushVolumeStateToLyrics();
+  }
   if (trayState.playing !== prevPlaying) {
     updateTaskbarThumbarButtons(false);
     if (isMainWindowInBackground()) syncMainBackgroundThrottling(true);
@@ -5233,6 +5368,7 @@ app.on("before-quit", () => {
   stopLyricsDrag(false);
   stopLyricsResize(false);
   stopLyricsLockHoverWatch();
+  stopDesktopStageCursorWatch();
   closeLyricsWindow(false);
   if (trayMenuWindow && !trayMenuWindow.isDestroyed()) trayMenuWindow.destroy();
   destroyLyricsColorWindow();
@@ -5472,12 +5608,7 @@ function applyGlobalHotkeys(overrideCfg = null) {
           if (lyricsWindow && !lyricsWindow.isDestroyed()) {
             setLyricsLocked(!lyricsLocked);
           } else if (desktopStageActive) {
-            desktopStageLocked = !desktopStageLocked;
-            applyDesktopStageMousePolicy();
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send("win:desktop-stage-lock-state", desktopStageLocked);
-            }
-            rebuildTrayMenu();
+            setDesktopStageLocked(!desktopStageLocked);
           }
           return;
         }

@@ -44,6 +44,12 @@ contextBridge.exposeInMainWorld("__WALNUT_WINDOW__", {
     ipcRenderer.on("win:desktop-stage-lock-state", listener);
     return () => ipcRenderer.removeListener("win:desktop-stage-lock-state", listener);
   },
+  onDesktopStageCursor: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = (_event, payload) => cb(payload);
+    ipcRenderer.on("win:desktop-stage-cursor", listener);
+    return () => ipcRenderer.removeListener("win:desktop-stage-cursor", listener);
+  },
   onMaximizedChange: (cb) => {
     if (typeof cb !== "function") return () => {};
     const listener = (_event, maxed) => cb(Boolean(maxed));

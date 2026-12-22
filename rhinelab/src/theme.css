@@ -167,12 +167,11 @@
 }
 /* 播放条的底色不再在这里整块换掉：它由 --pb-* 变量按主题进度插值，切主题才不闪 */
 [data-dark-surface="true"] #player-bar {
-  border-color: var(--theme-line);
+  border-color: transparent;
   color: var(--theme-ink);
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    0 20px 52px rgba(0, 0, 0, 0.46);
 }
 [data-dark-surface="true"] .pb-transport .pb-icon {
   color: rgba(255, 255, 255, 0.72);
@@ -269,9 +268,11 @@
   background: rgba(186, 216, 240, 0.22);
 }
 [data-dark-surface="true"] .pb-vol-pop {
-  background: var(--surface-popup-bg);
-  border-color: var(--surface-border);
-  box-shadow: var(--surface-popup-shadow), var(--surface-highlight);
+  background: rgba(16, 26, 38, 0.94);
+  border-color: transparent;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.30),
+    0 18px 44px rgba(0, 0, 0, 0.48);
 }
 [data-dark-surface="true"] .pb-vol-val {
   color: rgba(243, 239, 231, 0.62);

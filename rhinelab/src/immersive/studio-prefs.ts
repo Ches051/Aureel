@@ -7,9 +7,44 @@
 // ============================================================================
 
 export type ImmersiveFontId = "playfair" | "syne" | "cinzel" | "montserrat" | "oswald" | "misans";
+export type CrayonStudioFontId = "chillzhuo" | "jason3" | "jason4" | ImmersiveFontId;
+export type CrayonColorPresetId = "cobalt-crimson" | "cover" | "cinnabar" | "cyber" | "custom";
 export type ImmersiveBgMode = "optical" | "stage" | "matrix" | "detail" | "floating";
 export type OpticalPaletteId = "apo" | "cover" | "obsidian" | "cyanotype" | "daylight";
-export type LyricMotionStyleId = "cinetype";
+export type LyricMotionStyleId = "cinetype" | "crayon";
+
+export interface CrayonStudioPrefs {
+  fontId: CrayonStudioFontId;
+  palettePreset: CrayonColorPresetId;
+  ink?: string;
+  accent?: string;
+  waxRoughness: number;
+  dofStrength: number;
+  scatterStrength: number;
+  rippleStrength: number;
+}
+
+export const DEFAULT_CRAYON_STUDIO_PREFS: CrayonStudioPrefs = {
+  fontId: "chillzhuo",
+  palettePreset: "cobalt-crimson",
+  waxRoughness: 1.0,
+  dofStrength: 1.0,
+  scatterStrength: 1.0,
+  rippleStrength: 1.0,
+};
+
+const VALID_CRAYON_FONTS = new Set<string>([
+  "chillzhuo",
+  "jason3",
+  "jason4",
+  "playfair",
+  "syne",
+  "cinzel",
+  "montserrat",
+  "oswald",
+  "misans",
+]);
+const VALID_CRAYON_PRESETS = new Set<string>(["cobalt-crimson", "cover", "cinnabar", "cyber", "custom"]);
 
 export interface OpticalMaterialPrefs {
   paletteId: OpticalPaletteId;
@@ -37,6 +72,20 @@ export interface LyricColorOverrides {
   motif?: string;
 }
 
+export interface FloatingStagePrefs {
+  dimAlpha: number;
+  vignette: number;
+  barAlpha: number;
+  textAlpha: number;
+}
+
+export const DEFAULT_FLOATING_PREFS: FloatingStagePrefs = {
+  dimAlpha: 0,
+  vignette: 0,
+  barAlpha: 1,
+  textAlpha: 1,
+};
+
 export interface StudioPrefsV1 {
   schemaVersion: number;
   updatedAt: number;
@@ -47,6 +96,7 @@ export interface StudioPrefsV1 {
   autoContrast: boolean;
   lyricColors: LyricColorOverrides;
   optical: OpticalMaterialPrefs;
+  floating?: FloatingStagePrefs;
   motionParams: Record<string, Record<string, unknown>>;
   [extraKey: string]: unknown;
 }
@@ -122,6 +172,38 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+export function resolveFloatingStagePrefs(prefs: StudioPrefsV1): FloatingStagePrefs {
+  const raw: Record<string, unknown> = isPlainRecord(prefs.floating) ? prefs.floating : {};
+  return {
+    dimAlpha: Math.round(clampNum(raw.dimAlpha, DEFAULT_FLOATING_PREFS.dimAlpha, 0, 0.9) * 100) / 100,
+    vignette: Math.round(clampNum(raw.vignette, DEFAULT_FLOATING_PREFS.vignette, 0, 1) * 100) / 100,
+    barAlpha: Math.round(clampNum(raw.barAlpha, DEFAULT_FLOATING_PREFS.barAlpha, 0, 1) * 100) / 100,
+    textAlpha: Math.round(clampNum(raw.textAlpha, DEFAULT_FLOATING_PREFS.textAlpha, 0.35, 1) * 100) / 100,
+  };
+}
+
+export function resolveCrayonStudioPrefs(prefs: StudioPrefsV1): CrayonStudioPrefs {
+  const raw = isPlainRecord(prefs.motionParams?.crayon) ? prefs.motionParams.crayon : {};
+  const ink = sanitizeHexColor(raw.ink);
+  const accent = sanitizeHexColor(raw.accent);
+  const presetRaw = typeof raw.palettePreset === "string" && VALID_CRAYON_PRESETS.has(raw.palettePreset)
+    ? (raw.palettePreset as CrayonColorPresetId)
+    : DEFAULT_CRAYON_STUDIO_PREFS.palettePreset;
+  return {
+    fontId:
+      typeof raw.fontId === "string" && VALID_CRAYON_FONTS.has(raw.fontId)
+        ? (raw.fontId as CrayonStudioFontId)
+        : DEFAULT_CRAYON_STUDIO_PREFS.fontId,
+    palettePreset: presetRaw,
+    ...(ink ? { ink } : {}),
+    ...(accent ? { accent } : {}),
+    waxRoughness: Math.round(clampNum(raw.waxRoughness, DEFAULT_CRAYON_STUDIO_PREFS.waxRoughness, 0.35, 1.8) * 100) / 100,
+    dofStrength: Math.round(clampNum(raw.dofStrength, DEFAULT_CRAYON_STUDIO_PREFS.dofStrength, 0.35, 1.8) * 100) / 100,
+    scatterStrength: Math.round(clampNum(raw.scatterStrength, DEFAULT_CRAYON_STUDIO_PREFS.scatterStrength, 0, 1.8) * 100) / 100,
+    rippleStrength: Math.round(clampNum(raw.rippleStrength, DEFAULT_CRAYON_STUDIO_PREFS.rippleStrength, 0, 1.8) * 100) / 100,
+  };
+}
+
 /**
  * Forward & backward compatible deep merge:
  * - Preserves all user-customized keys AND any unknown future extension keys
@@ -180,6 +262,13 @@ export function mergeStudioPrefs(raw: unknown): StudioPrefsV1 {
       lightExposure: clampNum(o.lightExposure, DEFAULT_OPTICAL_PREFS.lightExposure, 0.4, 1.7),
       audioFlowBoost: clampNum(o.audioFlowBoost, DEFAULT_OPTICAL_PREFS.audioFlowBoost, 0, 1.5),
     };
+  }
+
+  if (isPlainRecord(raw.floating)) {
+    merged.floating = resolveFloatingStagePrefs({
+      ...merged,
+      floating: raw.floating as unknown as FloatingStagePrefs,
+    });
   }
 
   return merged;
@@ -264,6 +353,7 @@ export function persistStudioPrefs(prefs: StudioPrefsV1, immediate = false): voi
     ...prefs,
     lyricColors: { ...prefs.lyricColors },
     optical: { ...prefs.optical },
+    ...(prefs.floating ? { floating: { ...prefs.floating } } : {}),
     motionParams: { ...prefs.motionParams },
   };
   pendingDiskPayload = snapshot;

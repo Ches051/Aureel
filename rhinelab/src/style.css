@@ -5435,21 +5435,16 @@ body:has(#stage[data-mode="boot"]) .quick-edge {
   width: min(1040px, 94vw);
   padding: 12px 24px 10px;
   border-radius: 26px;
-  /* 暖白渐变 + 顶部更透明：像一块顶部被光晕开的玻璃面板。
-     各段颜色来自 --pb-* 变量，由 paintTheme 按主题进度逐帧插值，切主题不会闪 */
-  background:
-    radial-gradient(120% 160% at 12% -40%, var(--pb-glow, rgba(255, 255, 255, 0.7)), transparent 62%),
-    linear-gradient(180deg,
-      var(--pb-s0, rgba(255, 255, 255, 0.16)) 0%,
-      var(--pb-s1, rgba(255, 255, 255, 0.48)) 34%,
-      var(--pb-s2, rgba(255, 252, 246, 0.78)) 72%,
-      var(--pb-s3, rgba(246, 240, 230, 0.88)) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  /* 极简无框柔影：纯净哑光面 + 宽散羽化柔影，彻底告别硬边框与杂乱反光 */
+  background: linear-gradient(
+    180deg,
+    var(--pb-s1, rgba(252, 249, 244, 0.90)) 0%,
+    var(--pb-s3, rgba(246, 242, 236, 0.95)) 100%
+  );
+  border: 0;
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.16),
-    0 2px 8px rgba(0, 0, 0, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.05);
+    0 2px 10px rgba(24, 28, 36, 0.045),
+    0 16px 42px rgba(24, 28, 36, 0.088);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   color: var(--theme-ink);
@@ -6353,14 +6348,13 @@ body.immersive-open.immersive-dark-canvas .pb-comment-badge {
   align-items: center;
   gap: 7px;
   border-radius: 21px;
-  background: linear-gradient(180deg, rgba(254, 251, 246, 0.90) 0%, rgba(244, 238, 228, 0.94) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(252, 250, 247, 0.96);
+  border: 1px solid transparent;
   box-shadow:
-    0 18px 40px rgba(32, 24, 14, 0.18),
-    0 2px 8px rgba(0, 0, 0, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(26px) saturate(1.2);
-  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+    0 2px 10px rgba(24, 28, 36, 0.05),
+    0 16px 38px rgba(24, 28, 36, 0.11);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -6568,9 +6562,9 @@ body.no-player-bar .queue-panel {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
-  /* 舒展单排灵动胶囊（总高 52px，上下左右留足呼吸感，控件与歌词绝不拥挤） */
+  /* 舒展单排灵动胶囊（总高 52px，上下左右留足呼吸感，底部留 12px 专属进度热区） */
   width: min(284px, 92vw);
-  padding: 10px 20px;
+  padding: 8px 20px 12px;
   border-radius: 999px;
 }
 #player-bar.compact .pb-vol-pop {
@@ -6642,16 +6636,16 @@ body.no-player-bar .queue-panel {
   width: 15px;
   height: 15px;
 }
-/* 迷你胶囊一体式进度：贴合底缘留白区，常态极轻，悬停平滑浮起为可拖拽槽 */
+/* 迷你胶囊一体式进度：贴合底缘留白区，零底缘死区（下延 4px 宽容热区，总 17px 易抓高） */
 #player-bar.compact .pb-bottom {
   position: absolute;
-  left: 26px;
-  right: 26px;
-  bottom: 2px;
+  left: 22px;
+  right: 22px;
+  bottom: -4px;
   margin-top: 0;
   gap: 0;
   padding: 0;
-  z-index: 4;
+  z-index: 6;
   pointer-events: none;
   transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -6662,16 +6656,16 @@ body.no-player-bar .queue-panel {
   opacity: 0;
 }
 #player-bar.compact .pb-seek {
-  height: 10px;
-  pointer-events: none;
+  height: 17px;
 }
-#player-bar.compact:hover .pb-seek,
-#player-bar.compact .pb-seek.dragging {
+#player-bar.compact:not(.empty):not(.is-hidden) .pb-seek,
+#player-bar.compact:not(.empty):not(.is-hidden):hover .pb-seek,
+#player-bar.compact:not(.empty):not(.is-hidden) .pb-seek.dragging {
   pointer-events: auto;
 }
 #player-bar.compact .pb-seek-line {
   top: auto;
-  bottom: 2px;
+  bottom: 8px;
   margin-top: 0;
   height: 1.5px;
   border-radius: 999px;
@@ -6688,16 +6682,23 @@ body.no-player-bar .queue-panel {
   opacity: 0.72;
   transition: opacity 180ms ease;
 }
-#player-bar.compact:hover .pb-seek-line,
-#player-bar.compact .pb-seek.dragging .pb-seek-line {
-  bottom: 3px;
+#player-bar.compact:hover .pb-seek-line {
+  bottom: 8.5px;
   margin-top: 0;
-  height: 2.5px;
+  height: 3px;
   background: rgba(29, 26, 22, 0.14);
 }
-[data-dark-surface="true"] #player-bar.compact:hover .pb-seek-line,
-[data-dark-surface="true"] #player-bar.compact .pb-seek.dragging .pb-seek-line {
+#player-bar.compact .pb-seek.dragging .pb-seek-line {
+  bottom: 8.25px;
+  margin-top: 0;
+  height: 3.5px;
+  background: rgba(29, 26, 22, 0.18);
+}
+[data-dark-surface="true"] #player-bar.compact:hover .pb-seek-line {
   background: rgba(255, 255, 255, 0.16);
+}
+[data-dark-surface="true"] #player-bar.compact .pb-seek.dragging .pb-seek-line {
+  background: rgba(255, 255, 255, 0.22);
 }
 #player-bar.compact:hover .pb-seek-line i,
 #player-bar.compact .pb-seek.dragging .pb-seek-line i {
@@ -6705,7 +6706,7 @@ body.no-player-bar .queue-panel {
 }
 /* 绝不覆盖 JS 写入的 translate3d(x, -50%, 0)，只用 opacity 与尺寸控制隐显 */
 #player-bar.compact .pb-seek-thumb {
-  top: calc(100% - 4.25px);
+  top: calc(100% - 10px);
   width: 5px;
   height: 5px;
   margin-left: -2.5px;
@@ -6717,16 +6718,22 @@ body.no-player-bar .queue-panel {
     height 160ms cubic-bezier(0.22, 1, 0.36, 1),
     margin-left 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-#player-bar.compact .pb-seek:hover .pb-seek-thumb,
-#player-bar.compact .pb-seek.dragging .pb-seek-thumb {
+#player-bar.compact .pb-seek:hover .pb-seek-thumb {
   width: 7px;
   height: 7px;
   margin-left: -3.5px;
-  box-shadow: 0 0 0 3px rgba(243, 192, 136, 0.22);
+  box-shadow: 0 0 0 2px rgba(243, 192, 136, 0.22);
+  opacity: 1;
+}
+#player-bar.compact .pb-seek.dragging .pb-seek-thumb {
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  box-shadow: 0 0 0 2.5px rgba(243, 192, 136, 0.28);
   opacity: 1;
 }
 #player-bar.compact .pb-seek-trial-dot {
-  top: calc(100% - 3px);
+  top: calc(100% - 8.75px);
   width: 6px;
   height: 6px;
   margin-left: -3px;
@@ -6734,7 +6741,7 @@ body.no-player-bar .queue-panel {
 }
 #player-bar.compact .pb-seek:hover .pb-seek-trial-dot,
 #player-bar.compact .pb-seek.dragging .pb-seek-trial-dot {
-  top: calc(100% - 4.25px);
+  top: calc(100% - 10px);
   width: 8px;
   height: 8px;
   margin-left: -4px;
@@ -8264,8 +8271,8 @@ body[data-album-accent="on"] .queue-list .q-row.current[data-accent-cover]::befo
 #player-bar.compact .pb-ambient::before {
   background: radial-gradient(
     ellipse 110% 140% at 50% 50%,
-    color-mix(in srgb, var(--album-accent-color, rgb(255, 255, 255)) 11%, transparent) 0%,
-    color-mix(in srgb, var(--album-accent-color, rgb(255, 255, 255)) 3.5%, transparent) 62%,
+    color-mix(in srgb, var(--album-accent-color, rgb(255, 255, 255)) 6.5%, transparent) 0%,
+    color-mix(in srgb, var(--album-accent-color, rgb(255, 255, 255)) 2%, transparent) 62%,
     transparent 92%
   );
 }
@@ -8799,10 +8806,18 @@ body.is-desktop.imm-desktop-stage,
 body.is-desktop.imm-desktop-stage-preview {
   --desktop-radius: 22px;
 }
-body.is-desktop.imm-desktop-stage.imm-desktop-stage-full {
-  --desktop-radius: 0px;
+body.is-desktop.imm-desktop-stage.imm-desktop-stage-full,
+body.is-desktop.imm-desktop-stage.is-win-maximized,
+body.is-desktop.imm-desktop-stage:fullscreen,
+body.is-desktop.imm-desktop-stage-preview.is-win-maximized {
+  --desktop-radius: 0px !important;
   border-radius: 0 !important;
   clip-path: none !important;
+}
+body.is-desktop.imm-desktop-stage.imm-desktop-stage-full #immersive-lyrics,
+body.is-desktop.imm-desktop-stage.is-win-maximized #immersive-lyrics,
+body.is-desktop.imm-desktop-stage:fullscreen #immersive-lyrics {
+  border-radius: 0 !important;
 }
 body.imm-desktop-stage #viewport,
 body.imm-desktop-stage-preview #viewport,
@@ -8842,9 +8857,53 @@ body.imm-studio-open .quick-edge {
   opacity: 0 !important;
   pointer-events: none !important;
 }
-/* 悬浮模式下底部播放栏常驻可见、永不穿透，确保随时可切歌/拖进度/调音量 */
+/* 悬浮模式下底部播放栏/小胶囊常驻可见、永不穿透，并支持「壳字分离」底壳透明度调节（0% 纯透无壳，悬停自动轻显方便操作） */
 body.imm-desktop-stage #player-bar {
   z-index: 68 !important;
+  --fb-a: var(--imm-float-bar-alpha, 1);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pb-s1, rgba(253, 250, 246, 0.90)) calc(var(--fb-a) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--pb-s3, rgba(247, 242, 236, 0.95)) calc(var(--fb-a) * 100%), transparent) 100%
+  ) !important;
+  box-shadow:
+    0 2px 10px rgb(24 28 36 / calc(0.045 * var(--fb-a))),
+    0 16px 42px rgb(24 28 36 / calc(0.095 * var(--fb-a))) !important;
+  backdrop-filter: blur(calc(18px * var(--fb-a))) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--fb-a))) !important;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    backdrop-filter 180ms ease !important;
+}
+html[data-dark-surface="true"] body.imm-desktop-stage #player-bar {
+  box-shadow:
+    0 4px 16px rgb(0 0 0 / calc(0.32 * var(--fb-a))),
+    0 20px 52px rgb(0 0 0 / calc(0.50 * var(--fb-a))) !important;
+}
+body.imm-desktop-stage #player-bar::before {
+  opacity: calc(var(--rim-o, 0) * var(--fb-a, 1)) !important;
+}
+body.imm-desktop-stage #player-bar .pb-ambient {
+  opacity: var(--fb-a, 1) !important;
+}
+body.imm-desktop-stage.imm-float-bar-ghost #player-bar:hover,
+body.imm-desktop-stage.imm-float-bar-ghost #player-bar:has(:focus-visible),
+body.imm-desktop-stage.imm-float-bar-ghost #player-bar:has(.pb-seek.dragging, .pb-volume.dragging) {
+  --fb-a: max(var(--imm-float-bar-alpha, 1), 0.62);
+}
+body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-compact-lyric-text,
+body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-compact-lyric-trans,
+body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-lc-cur,
+body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-lc-next {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.48), 0 0 3px rgba(0, 0, 0, 0.30);
+}
+html:not([data-dark-surface="true"]) body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-compact-lyric-text,
+html:not([data-dark-surface="true"]) body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-compact-lyric-trans,
+html:not([data-dark-surface="true"]) body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-lc-cur,
+html:not([data-dark-surface="true"]) body.imm-desktop-stage.imm-float-bar-clear #player-bar .pb-lc-next {
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.90), 0 0 3px rgba(255, 255, 255, 0.68);
 }
 /* 手动锁定穿透后：隐藏缩放边与顶部拖条；三键胶囊仅在鼠标移至顶部边缘呼出顶栏时显示 */
 body.imm-desktop-stage-locked .desktop-resize-handle,
@@ -8853,7 +8912,7 @@ body.imm-desktop-stage-locked .desktop-drag-strip {
 }
 body.imm-desktop-stage-locked:not(.imm-float-top-reveal) .desktop-win-controls {
   opacity: 0 !important;
-  transform: translateY(-8px);
+  transform: translateY(-14px);
   pointer-events: none !important;
 }
 body.imm-desktop-stage-locked.imm-float-top-reveal .desktop-win-controls {
@@ -9004,7 +9063,7 @@ body.immersive-open .desktop-win-controls .dw-btn.dw-close:hover {
 body.desktop-idle .desktop-win-controls,
 body.immersive-open:has(.imm-overlay.is-hud-idle) .desktop-win-controls {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-14px);
   pointer-events: none;
 }
 

@@ -25,6 +25,15 @@ async function loadCineTypeFactory(): Promise<StageFactory> {
   return cachedCineTypeFactory;
 }
 
+let cachedCrayonFactory: StageFactory | null = null;
+async function loadCrayonFactory(): Promise<StageFactory> {
+  if (!cachedCrayonFactory) {
+    const mod = await import("./crayon/crayon-stage");
+    cachedCrayonFactory = mod.createCrayonStage;
+  }
+  return cachedCrayonFactory;
+}
+
 export interface BackdropMeta {
   readonly id: ImmersiveBgMode;
   readonly name: string;
@@ -66,7 +75,7 @@ export const BACKDROP_REGISTRY: readonly BackdropMeta[] = [
     id: "floating",
     name: "悬浮",
     subtitle: "桌面透明词窗",
-    previewCss: "repeating-conic-gradient(rgba(255,255,255,0.08) 0% 25%, rgba(255,255,255,0.02) 0% 50%) 0 0 / 12px 12px",
+    previewCss: "",
     hasCustomParams: true,
   },
 ] as const;
@@ -88,6 +97,14 @@ export const LYRIC_STAGE_REGISTRY: readonly LyricStageEntry[] = [
     description: "电影动态排印 · 丝绸微光与磁吸流光粒子",
     badge: "默认",
     loader: loadCineTypeFactory,
+  },
+  {
+    id: "crayon",
+    name: "蜡笔景深",
+    enName: "Crayon Depth",
+    description: "手写蜡笔 · 水底缓散 · 物理水滴波纹折射",
+    badge: "手写",
+    loader: loadCrayonFactory,
   },
 ];
 
@@ -124,6 +141,7 @@ export class StagePoolManager {
   private readonly loading = new Map<string, Promise<PoolSlot | null>>();
   private activeId = LYRIC_STAGE_REGISTRY[0].id;
   private config: StagePoolConfig;
+  private motionParamsByStyle: Record<string, Record<string, unknown>> = {};
   private lines: StageLine[] = [];
   private isOpen = false;
   private switchSeq = 0;
@@ -163,6 +181,11 @@ export class StagePoolManager {
       safe: { x0: 0, y0: 0, x1: 1, y1: 1 },
       debug: false,
     });
+    const savedMotion = this.motionParamsByStyle[id];
+    const stageWithMotion = stage as LyricStage & { setMotionParams?: (patch: Record<string, unknown>) => void };
+    if (savedMotion && typeof stageWithMotion.setMotionParams === "function") {
+      stageWithMotion.setMotionParams(savedMotion);
+    }
 
     const slot: PoolSlot = { id, el, stage, lastUsedAt: performance.now() };
     this.slots.set(id, slot);
@@ -357,6 +380,16 @@ export class StagePoolManager {
     const active = this.slots.get(this.activeId);
     if (active) {
       active.stage.setAppearance(patch);
+    }
+  }
+
+  setMotionParams(styleId: string, patch: Record<string, unknown>) {
+    const prev = this.motionParamsByStyle[styleId] ?? {};
+    this.motionParamsByStyle[styleId] = { ...prev, ...patch };
+    const slot = this.slots.get(styleId);
+    const stageWithMotion = slot?.stage as (LyricStage & { setMotionParams?: (p: Record<string, unknown>) => void }) | undefined;
+    if (stageWithMotion && typeof stageWithMotion.setMotionParams === "function") {
+      stageWithMotion.setMotionParams(patch);
     }
   }
 

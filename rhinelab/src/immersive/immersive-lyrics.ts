@@ -17,10 +17,18 @@ import {
   type StaffTrackMeta,
 } from "./staff-credits";
 import {
+  DEFAULT_CRAYON_STUDIO_PREFS,
+  DEFAULT_FLOATING_PREFS,
   DEFAULT_OPTICAL_PREFS,
   hydrateStudioPrefsFromDisk,
   loadStudioPrefsSync,
   persistStudioPrefs,
+  resolveCrayonStudioPrefs,
+  resolveFloatingStagePrefs,
+  type CrayonColorPresetId,
+  type CrayonStudioFontId,
+  type CrayonStudioPrefs,
+  type FloatingStagePrefs,
   type ImmersiveBgMode,
   type ImmersiveFontId,
   type LyricColorOverrides,
@@ -28,6 +36,8 @@ import {
   type OpticalPaletteId,
   type StudioPrefsV1,
 } from "./studio-prefs";
+import { CRAYON_FONTS } from "./crayon/crayon-types";
+import { ensureCrayonFontLoaded } from "./crayon/crayon-glyph-atlas";
 import {
   OPTICAL_PALETTE_LIST,
   normalizeCoverProfile,
@@ -145,6 +155,56 @@ const LYRIC_COLOR_PRESETS: ReadonlyArray<{
 ];
 
 const IMM_QUICK_SWATCHES = ["#fbf3e4", "#181a1d", "#f5c27b", "#63e2ff", "#ff9bb5", "#c43e2f"] as const;
+
+const CRAYON_COLOR_PRESETS: ReadonlyArray<{
+  id: Exclude<CrayonColorPresetId, "custom">;
+  name: string;
+  swatches: [string, string, string];
+  light: { ink: string; accent: string };
+  dark: { ink: string; accent: string };
+}> = [
+  {
+    id: "cobalt-crimson",
+    name: "钴蓝·朱红",
+    swatches: ["#0e32ff", "#ee1c25", "#f4f8fe"],
+    light: { ink: "#0e32ff", accent: "#ee1c25" },
+    dark: { ink: "#69a6ff", accent: "#ff636b" },
+  },
+  {
+    id: "cover",
+    name: "跟随封面",
+    swatches: ["#3c5278", "#d6a874", "#7c4d66"],
+    light: { ink: "#0e32ff", accent: "#ee1c25" },
+    dark: { ink: "#69a6ff", accent: "#ff636b" },
+  },
+  {
+    id: "cinnabar",
+    name: "朱砂墨韵",
+    swatches: ["#1e1a18", "#d92b2b", "#f3ede4"],
+    light: { ink: "#1e1a18", accent: "#d92b2b" },
+    dark: { ink: "#efe8de", accent: "#ff635c" },
+  },
+  {
+    id: "cyber",
+    name: "青紫赛博",
+    swatches: ["#0077cc", "#8a3ffc", "#eef6ff"],
+    light: { ink: "#0077cc", accent: "#8a3ffc" },
+    dark: { ink: "#5ee7ff", accent: "#b68cff" },
+  },
+];
+
+const CRAYON_HW_FONT_META: ReadonlyArray<{
+  id: "chillzhuo" | "jason3" | "jason4";
+  name: string;
+  specimen: string;
+  family: string;
+}> = [
+  { id: "chillzhuo", name: "寒蝉手拙体 · 默认", specimen: "纸上微风与星辰", family: CRAYON_FONTS[0].family },
+  { id: "jason3", name: "清松手写 3 号", specimen: "清朗手迹如月", family: CRAYON_FONTS[1].family },
+  { id: "jason4", name: "清松手写 4 号", specimen: "温雅墨痕似水", family: CRAYON_FONTS[2].family },
+];
+
+const CRAYON_HW_FONT_IDS = new Set<string>(["chillzhuo", "jason3", "jason4"]);
 
 const LS_OFFSETS = "walnut_imm_offsets_v1";
 const LS_SUBTITLE = "walnut_imm_subtitle_v1";
@@ -539,7 +599,9 @@ export function createImmersiveLyricsController(
   let previewBgMode: ImmersiveBgMode | null = null;
   let previewPaletteId: OpticalPaletteId | null = null;
   let previewFontId: ImmersiveFontId | null = null;
+  let previewCrayonFontId: CrayonStudioFontId | null = null;
   let appliedFontId: ImmersiveFontId = studioPrefs.fontId;
+  let crayonHwFontsWarmed = false;
   let studioOpen = false;
   let studioTab: StudioTabId = "backdrop";
   let appThemeOverride: "light" | "dark" | null = null;
@@ -553,13 +615,50 @@ export function createImmersiveLyricsController(
   document.body.classList.toggle("bar-lyrics-active", barLyricsEnabled);
   const isCrownEnabled = () => barLyricsEnabled;
   let floatInk: FloatingInkMode = loadSavedFloatInk();
-  let floatBgAlpha = loadSavedFloatNum(LS_FLOAT_BG_ALPHA, 0, 0, 0.85);
-  let floatTextAlpha = loadSavedFloatNum(LS_FLOAT_TEXT_ALPHA, 1, 0.35, 1);
+  if (!studioPrefs.floating) {
+    const legacyDim = loadSavedFloatNum(LS_FLOAT_BG_ALPHA, DEFAULT_FLOATING_PREFS.dimAlpha, 0, 0.9);
+    const legacyText = loadSavedFloatNum(LS_FLOAT_TEXT_ALPHA, DEFAULT_FLOATING_PREFS.textAlpha, 0.35, 1);
+    if (legacyDim !== DEFAULT_FLOATING_PREFS.dimAlpha || legacyText !== DEFAULT_FLOATING_PREFS.textAlpha) {
+      studioPrefs.floating = {
+        ...DEFAULT_FLOATING_PREFS,
+        dimAlpha: legacyDim,
+        textAlpha: legacyText,
+      };
+    }
+  }
+  function getFloatingPrefs(): FloatingStagePrefs {
+    return resolveFloatingStagePrefs(studioPrefs);
+  }
+  function updateFloatingPrefs(patch: Partial<FloatingStagePrefs>, immediate = false): FloatingStagePrefs {
+    const next = resolveFloatingStagePrefs({
+      ...studioPrefs,
+      floating: { ...getFloatingPrefs(), ...patch },
+    });
+    studioPrefs.floating = next;
+    try {
+      localStorage.setItem(LS_FLOAT_BG_ALPHA, next.dimAlpha.toFixed(2));
+      localStorage.setItem(LS_FLOAT_TEXT_ALPHA, next.textAlpha.toFixed(2));
+    } catch {
+      /* ignore */
+    }
+    persistStudioPrefs(studioPrefs, immediate);
+    return next;
+  }
   let floatPinned = loadSavedFloatPinned();
   let floatFull = false;
   let floatLocked = false;
+  let floatTopRevealed = false;
   let floatTempInteractive = false;
   let floatDragging = false;
+  const setFloatTempInteractive = (on: boolean) => {
+    if (floatTempInteractive !== on) {
+      floatTempInteractive = on;
+      const bridge = (window as unknown as {
+        __WALNUT_WINDOW__?: { setDesktopStageTempInteractive?: (v: boolean) => void };
+      }).__WALNUT_WINDOW__;
+      bridge?.setDesktopStageTempInteractive?.(on);
+    }
+  };
 
   let stagePool: StagePoolManager | null = null;
   let opticalBackdrop: OpticalBackdropRenderer | null = null;
@@ -684,16 +783,27 @@ export function createImmersiveLyricsController(
   overlay.hidden = true;
   overlay.style.setProperty("--imm-lyric-scale", studioPrefs.lyricScale.toFixed(2));
 
-  const bgCardsHtml = BACKDROP_REGISTRY.map(
-    (b) =>
-      `<button type="button" class="imm-bg-card" data-bg-card="${b.id}" aria-pressed="${String(studioPrefs.bgMode === b.id)}">` +
-        `<span class="imm-bg-thumb" style="background:${b.previewCss}">` +
-          `<span class="imm-bg-preview-tag" aria-hidden="true">预览</span>` +
-          `<span class="imm-bg-check" aria-hidden="true">✓</span>` +
-        `</span>` +
-        `<span class="imm-bg-card-meta"><strong>${b.name}</strong><small>${b.subtitle}</small></span>` +
-      `</button>`,
-  ).join("");
+  const waterBgCardHtml =
+    `<button type="button" class="imm-bg-card" data-bg-card="water" aria-pressed="false" hidden>` +
+      `<span class="imm-bg-thumb">` +
+        `<span class="imm-bg-preview-tag" aria-hidden="true">预览</span>` +
+        `<span class="imm-bg-check" aria-hidden="true">✓</span>` +
+      `</span>` +
+      `<span class="imm-bg-card-meta"><strong>水面</strong><small>物理水波折射</small></span>` +
+    `</button>`;
+
+  const bgCardsHtml =
+    waterBgCardHtml +
+    BACKDROP_REGISTRY.map(
+      (b) =>
+        `<button type="button" class="imm-bg-card" data-bg-card="${b.id}" aria-pressed="${String(studioPrefs.bgMode === b.id)}">` +
+          `<span class="imm-bg-thumb"${b.previewCss ? ` style="background:${b.previewCss}"` : ""}>` +
+            `<span class="imm-bg-preview-tag" aria-hidden="true">预览</span>` +
+            `<span class="imm-bg-check" aria-hidden="true">✓</span>` +
+          `</span>` +
+          `<span class="imm-bg-card-meta"><strong>${b.name}</strong><small>${b.subtitle}</small></span>` +
+        `</button>`,
+    ).join("");
 
   const paletteItemsHtml = OPTICAL_PALETTE_LIST.map((p) => {
     if (p.id === "cover") {
@@ -720,6 +830,20 @@ export function createImmersiveLyricsController(
       `<button type="button" class="imm-motion-card" data-motion-id="${m.id}" aria-pressed="${String(studioPrefs.motionStyleId === m.id)}">` +
         `<span class="imm-motion-card-top"><strong>${m.name}</strong><span class="imm-motion-tag">${m.enName}</span></span>` +
         `<small>${m.description}</small>` +
+      `</button>`,
+  ).join("");
+
+  const crayonHwFontCardsHtml = CRAYON_HW_FONT_META.map(
+    (f) =>
+      `<button type="button" class="imm-font-card is-crayon-hw" role="menuitemradio" data-font-id="${f.id}" aria-checked="false">` +
+        `<span class="imm-font-card-main">` +
+          `<span class="imm-font-card-name">${f.name}</span>` +
+          `<span class="imm-font-card-spec" style="font-family:'${f.family}', 'MiSans', sans-serif">${f.specimen}</span>` +
+        `</span>` +
+        `<span class="imm-font-card-right">` +
+          `<span class="imm-font-preview-tag" aria-hidden="true">预览</span>` +
+          `<span class="imm-font-check" aria-hidden="true">✓</span>` +
+        `</span>` +
       `</button>`,
   ).join("");
 
@@ -757,6 +881,21 @@ export function createImmersiveLyricsController(
     );
   }).join("");
 
+  const crayonColorPresetsHtml = CRAYON_COLOR_PRESETS.map((p) => {
+    const triad =
+      p.id === "cover"
+        ? `<span class="imm-preset-orb is-cover-orb" data-crayon-cover-dot></span>`
+        : `<span class="imm-preset-triad" aria-hidden="true">` +
+            p.swatches.map((hex) => `<i style="background:${hex}"></i>`).join("") +
+          `</span>`;
+    return (
+      `<button type="button" class="imm-color-preset-card${p.id === "cover" ? " is-cover-preset" : ""}" data-crayon-color-preset="${p.id}" aria-pressed="false">` +
+        triad +
+        `<span class="imm-preset-name">${p.name}</span>` +
+      `</button>`
+    );
+  }).join("");
+
   const colorSlotsHtml = LYRIC_COLOR_SLOTS.map(
     (s) =>
       `<button type="button" class="imm-color-well" data-color-slot="${s.key}" aria-expanded="false" title="${s.label} · ${s.hint}">` +
@@ -773,6 +912,7 @@ export function createImmersiveLyricsController(
   ).join("");
 
   const optInit = studioPrefs.optical;
+  const floatInit = getFloatingPrefs();
 
   overlay.innerHTML =
     `<div class="imm-backdrop"><div class="imm-cover-glow" id="imm-cover-glow"></div></div>` +
@@ -843,6 +983,18 @@ export function createImmersiveLyricsController(
         `<section class="imm-studio-pane" id="imm-pane-backdrop" data-studio-pane="backdrop">` +
           `<div class="imm-st-label-row"><span class="imm-st-label">背景材质 · 悬停可实时预览</span></div>` +
           `<div class="imm-bg-grid" id="imm-bg-grid">${bgCardsHtml}</div>` +
+          `<div class="imm-float-studio-panel" id="imm-float-studio-panel" hidden>` +
+            `<div class="imm-st-label-row">` +
+              `<span class="imm-st-label">悬浮画布调校 · FLOATING</span>` +
+              `<button type="button" class="imm-st-mini-btn" id="imm-float-reset" title="恢复桌面悬浮默认参数">恢复默认</button>` +
+            `</div>` +
+            `<div class="imm-opt-sliders">` +
+              `<label class="imm-st-slider" title="为整个透明悬浮窗口铺上一层中性暗幕（0% 为纯透桌面，90% 为近黑影院幕）"><span>桌面压暗 <output data-float-out="dimAlpha">${Math.round(floatInit.dimAlpha * 100)}%</output></span><input type="range" data-float-key="dimAlpha" min="0" max="90" step="1" value="${Math.round(floatInit.dimAlpha * 100)}" /></label>` +
+              `<label class="imm-st-slider" title="仅沿窗口四周柔和压暗形成电影暗角，中央桌面保持通透"><span>四周暗角 <output data-float-out="vignette">${Math.round(floatInit.vignette * 100)}%</output></span><input type="range" data-float-key="vignette" min="0" max="100" step="1" value="${Math.round(floatInit.vignette * 100)}" /></label>` +
+              `<label class="imm-st-slider" title="仅调节底部小胶囊底板透明度，歌词与图标始终清晰；悬停会自动微亮便于操作"><span>小胶囊底透 <output data-float-out="barAlpha">${Math.round(floatInit.barAlpha * 100)}%</output></span><input type="range" data-float-key="barAlpha" min="0" max="100" step="1" value="${Math.round(floatInit.barAlpha * 100)}" /></label>` +
+              `<label class="imm-st-slider" title="调节桌面悬浮歌词整体不透明度"><span>歌词不透明 <output data-float-out="textAlpha">${Math.round(floatInit.textAlpha * 100)}%</output></span><input type="range" data-float-key="textAlpha" min="35" max="100" step="1" value="${Math.round(floatInit.textAlpha * 100)}" /></label>` +
+            `</div>` +
+          `</div>` +
           `<div class="imm-opt-pal-block" id="imm-opt-pal-block">` +
             `<div class="imm-st-label-row">` +
               `<span class="imm-st-label">光膜调校 · OPTIC FILM</span>` +
@@ -859,7 +1011,8 @@ export function createImmersiveLyricsController(
               `<button type="button" class="imm-st-mini-btn imm-color-restore-btn" id="imm-color-reset" title="全部恢复跟随当前封面配色" hidden>↺ 还原</button>` +
             `</div>` +
             `<div class="imm-color-presets" id="imm-color-presets">${colorPresetsHtml}</div>` +
-            `<div class="imm-color-dock" id="imm-color-slots" role="group" aria-label="词幕五部位选色">${colorSlotsHtml}</div>` +
+            `<div class="imm-color-presets" id="imm-crayon-color-presets" hidden>${crayonColorPresetsHtml}</div>` +
+            `<div class="imm-color-dock" id="imm-color-slots" role="group" aria-label="词幕部位选色">${colorSlotsHtml}</div>` +
             `<div class="imm-hsv-drawer" id="imm-hsv-drawer" aria-hidden="true">` +
               `<div class="imm-hsv-drawer-inner">` +
                 `<div class="imm-hsv-card" id="imm-hsv-card">` +
@@ -938,9 +1091,23 @@ export function createImmersiveLyricsController(
               `<button type="button" class="imm-chip-pill" data-lyric-scale="1.35">135%</button>` +
             `</div>` +
           `</div>` +
+          `<div class="imm-crayon-motion-panel" id="imm-crayon-motion-panel" hidden>` +
+            `<div class="imm-st-label-row">` +
+              `<span class="imm-st-label">蜡笔舞台调校 · CRAYON</span>` +
+              `<button type="button" class="imm-st-mini-btn" id="imm-crayon-reset">恢复默认</button>` +
+            `</div>` +
+            `<div class="imm-opt-sliders">` +
+              `<label class="imm-st-slider"><span>水波折射 <output data-crayon-out="rippleStrength">1.00</output></span><input type="range" data-crayon-key="rippleStrength" min="0" max="1.8" step="0.05" value="1.0" /></label>` +
+              `<label class="imm-st-slider"><span>水底散开 <output data-crayon-out="scatterStrength">1.00</output></span><input type="range" data-crayon-key="scatterStrength" min="0" max="1.8" step="0.05" value="1.0" /></label>` +
+              `<label class="imm-st-slider"><span>蜡笔毛边 <output data-crayon-out="waxRoughness">1.00</output></span><input type="range" data-crayon-key="waxRoughness" min="0.35" max="1.8" step="0.05" value="1.0" /></label>` +
+              `<label class="imm-st-slider"><span>光学景深 <output data-crayon-out="dofStrength">1.00</output></span><input type="range" data-crayon-key="dofStrength" min="0.35" max="1.8" step="0.05" value="1.0" /></label>` +
+            `</div>` +
+          `</div>` +
         `</section>` +
         `<section class="imm-studio-pane" id="imm-pane-type" data-studio-pane="type" hidden>` +
-          `<div class="imm-st-label-row"><span class="imm-st-label">歌词字体 · 悬停粒子重构预览</span></div>` +
+          `<div class="imm-st-label-row"><span class="imm-st-label" id="imm-type-label">歌词字体 · 悬停粒子重构预览</span></div>` +
+          `<div class="imm-crayon-font-section" id="imm-crayon-font-section" role="menu" aria-label="手写蜡笔字体" hidden>${crayonHwFontCardsHtml}</div>` +
+          `<div class="imm-crayon-font-divider" id="imm-crayon-font-divider" hidden><span>印刷字体</span></div>` +
           `<div class="imm-font-list" id="imm-font-list" role="menu" aria-label="歌词字体风格">${fontCardsHtml}</div>` +
         `</section>` +
       `</div>` +
@@ -953,20 +1120,11 @@ export function createImmersiveLyricsController(
         `<button type="button" class="imm-ink-btn" data-float-ink="dark" aria-pressed="${String(floatInk === "dark")}" title="印刷碳黑排印（适配浅色 / 亮白壁纸）">● 黑字</button>` +
       `</div>` +
       `<span class="imm-sep" aria-hidden="true"></span>` +
-      `<label class="imm-float-slider" title="调节透明背板遮罩浓度（0% 为纯透壁纸）">` +
-        `<span>背板</span>` +
-        `<input type="range" id="imm-float-bg-range" min="0" max="85" step="1" value="${Math.round(floatBgAlpha * 100)}" />` +
-        `<output id="imm-float-bg-val">${Math.round(floatBgAlpha * 100)}%</output>` +
-      `</label>` +
-      `<label class="imm-float-slider" title="调节桌面悬浮歌词整体不透明度">` +
-        `<span>字透</span>` +
-        `<input type="range" id="imm-float-text-range" min="35" max="100" step="1" value="${Math.round(floatTextAlpha * 100)}" />` +
-        `<output id="imm-float-text-val">${Math.round(floatTextAlpha * 100)}%</output>` +
-      `</label>` +
+      `<button type="button" class="imm-btn" id="imm-float-tune" aria-pressed="false" title="在右侧外观工坊调校桌面压暗、四周暗角与小胶囊底透">调光</button>` +
       `<span class="imm-sep imm-float-desk-only" aria-hidden="true"></span>` +
       `<button type="button" class="imm-btn imm-float-desk-only" id="imm-float-pin" aria-pressed="${String(floatPinned)}" title="切换始终置顶于桌面窗口之上">置顶</button>` +
       `<button type="button" class="imm-btn imm-float-desk-only" id="imm-float-full" aria-pressed="false" title="一键铺满桌面工作区 / 还原原尺寸">铺满</button>` +
-      `<button type="button" class="imm-btn imm-float-desk-only" id="imm-float-lock" title="锁定鼠标穿透（移至顶部居中胶囊或托盘可随时解锁）">🔒 穿透</button>` +
+      `<button type="button" class="imm-btn imm-float-desk-only" id="imm-float-lock" title="锁定鼠标穿透（移至顶部边缘可随时呼出并解锁）">🔒 穿透</button>` +
     `</div>`;
 
   document.body.appendChild(overlay);
@@ -988,10 +1146,9 @@ export function createImmersiveLyricsController(
   const floatUnlockBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-unlock")!;
   const floatBarEl = overlay.querySelector<HTMLElement>("#imm-float-bar")!;
   const floatGripEl = overlay.querySelector<HTMLElement>("#imm-float-grip")!;
-  const floatBgRange = overlay.querySelector<HTMLInputElement>("#imm-float-bg-range")!;
-  const floatBgVal = overlay.querySelector<HTMLOutputElement>("#imm-float-bg-val")!;
-  const floatTextRange = overlay.querySelector<HTMLInputElement>("#imm-float-text-range")!;
-  const floatTextVal = overlay.querySelector<HTMLOutputElement>("#imm-float-text-val")!;
+  const floatTuneBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-tune")!;
+  const floatStudioPanelEl = overlay.querySelector<HTMLElement>("#imm-float-studio-panel")!;
+  const floatResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-reset")!;
   const floatPinBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-pin")!;
   const floatFullBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-full")!;
   const floatLockBtn = overlay.querySelector<HTMLButtonElement>("#imm-float-lock")!;
@@ -1024,8 +1181,14 @@ export function createImmersiveLyricsController(
   const bgNoteEl = overlay.querySelector<HTMLElement>("#imm-bg-note")!;
   const palGridEl = overlay.querySelector<HTMLElement>("#imm-pal-grid")!;
   const colorPresetsEl = overlay.querySelector<HTMLElement>("#imm-color-presets")!;
+  const crayonColorPresetsEl = overlay.querySelector<HTMLElement>("#imm-crayon-color-presets")!;
   const colorSlotsEl = overlay.querySelector<HTMLElement>("#imm-color-slots")!;
   const colorResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-color-reset")!;
+  const crayonMotionPanelEl = overlay.querySelector<HTMLElement>("#imm-crayon-motion-panel")!;
+  const crayonResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-crayon-reset")!;
+  const typeLabelEl = overlay.querySelector<HTMLElement>("#imm-type-label")!;
+  const crayonFontSectionEl = overlay.querySelector<HTMLElement>("#imm-crayon-font-section")!;
+  const crayonFontDividerEl = overlay.querySelector<HTMLElement>("#imm-crayon-font-divider")!;
   const hsvDrawerEl = overlay.querySelector<HTMLElement>("#imm-hsv-drawer")!;
   const hsvTitleEl = overlay.querySelector<HTMLElement>("#imm-hsv-title")!;
   const hsvSlotResetBtn = overlay.querySelector<HTMLButtonElement>("#imm-hsv-slot-reset")!;
@@ -1085,13 +1248,112 @@ export function createImmersiveLyricsController(
     else { rn = c; bn = x; }
     return [Math.round((rn + m) * 255), Math.round((gn + m) * 255), Math.round((bn + m) * 255)];
   }
+  function isCrayonMotionActive(): boolean {
+    return studioPrefs.motionStyleId === "crayon";
+  }
+
+  function getCrayonPrefs(): CrayonStudioPrefs {
+    return resolveCrayonStudioPrefs(studioPrefs);
+  }
+
+  function updateCrayonPrefs(patch: Partial<CrayonStudioPrefs>, persistNow: boolean): CrayonStudioPrefs {
+    const next: CrayonStudioPrefs = { ...getCrayonPrefs(), ...patch };
+    if ("ink" in patch && !patch.ink) delete next.ink;
+    if ("accent" in patch && !patch.accent) delete next.accent;
+    studioPrefs.motionParams = {
+      ...studioPrefs.motionParams,
+      crayon: { ...next },
+    };
+    persistStudioPrefs(studioPrefs, persistNow);
+    return next;
+  }
+
+  function resolveCrayonDisplayHexes(lightSurface: boolean): { ink: string; accent: string } {
+    const cp = getCrayonPrefs();
+    const def = lightSurface ? CRAYON_COLOR_PRESETS[0].light : CRAYON_COLOR_PRESETS[0].dark;
+    if (cp.palettePreset === "cobalt-crimson") return { ...def };
+    if (cp.palettePreset === "cover") {
+      const smart = buildSmartStageTheme(lightSurface);
+      const rawAccent = smart.accent;
+      const rgb = immHexToRgb(rawAccent);
+      if (!rgb) return { ...def };
+      const hsv = immRgbToHsv(rgb[0], rgb[1], rgb[2]);
+      const pRgb = immHsvToRgb(hsv.h, Math.max(hsv.s, 0.65), lightSurface ? Math.min(0.68, Math.max(0.36, hsv.v)) : Math.max(0.82, hsv.v));
+      const cRgb = immHsvToRgb((hsv.h + 158) % 360, Math.max(hsv.s, 0.68), lightSurface ? 0.72 : 0.92);
+      return { ink: immRgbToHex(pRgb[0], pRgb[1], pRgb[2]), accent: immRgbToHex(cRgb[0], cRgb[1], cRgb[2]) };
+    }
+    const preset = CRAYON_COLOR_PRESETS.find((p) => p.id === cp.palettePreset);
+    if (preset) {
+      const pair = lightSurface ? preset.light : preset.dark;
+      return { ink: cp.ink ?? pair.ink, accent: cp.accent ?? pair.accent };
+    }
+    return { ink: cp.ink ?? def.ink, accent: cp.accent ?? def.accent };
+  }
+
+  function pushCrayonParamsToStage(overrideFontId?: CrayonStudioFontId) {
+    if (!stagePool) return;
+    const cp = getCrayonPrefs();
+    const effFont = overrideFontId ?? previewCrayonFontId ?? cp.fontId;
+    const isHw = CRAYON_HW_FONT_IDS.has(effFont);
+    if (!isHw) {
+      const preset = getFontPreset(effFont as ImmersiveFontId);
+      void warmFont(preset).then(() => {
+        if (!stagePool) return;
+        stagePool.setFontFamily(preset.stack);
+        if (openState && isCrayonMotionActive() && !isUntimedTrack) {
+          stagePool.render(alignedStageTime(lastTimeSec), lastAudio);
+        }
+      });
+      stagePool.setFontFamily(preset.stack);
+    }
+    const paletteMode =
+      cp.palettePreset === "cobalt-crimson"
+        ? "cobalt-crimson"
+        : cp.palettePreset === "cover"
+          ? "cover"
+          : "custom";
+    stagePool.setMotionParams("crayon", {
+      fontId: isHw ? effFont : "custom",
+      paletteMode,
+      waxRoughness: cp.waxRoughness,
+      dofStrength: cp.dofStrength,
+      scatterStrength: cp.scatterStrength,
+      rippleStrength: cp.rippleStrength,
+    });
+  }
+
+  function warmCrayonHwFonts() {
+    if (crayonHwFontsWarmed) return;
+    crayonHwFontsWarmed = true;
+    void Promise.all([
+      ensureCrayonFontLoaded("chillzhuo"),
+      ensureCrayonFontLoaded("jason3"),
+      ensureCrayonFontLoaded("jason4"),
+    ]).catch(() => {});
+  }
+
   function paintImmHsvPicker() {
     if (!activeColorSlot) return;
+    const isCrayon = isCrayonMotionActive();
     const slotMeta = LYRIC_COLOR_SLOTS.find((s) => s.key === activeColorSlot);
-    const customHex = studioPrefs.lyricColors[activeColorSlot];
+    const cp = isCrayon ? getCrayonPrefs() : null;
+    const customHex = isCrayon
+      ? activeColorSlot === "ink"
+        ? cp?.ink
+        : activeColorSlot === "accent"
+          ? cp?.accent
+          : undefined
+      : studioPrefs.lyricColors[activeColorSlot];
     const hex = resolvedSlotHexMap[activeColorSlot] || "#f8f0df";
-    if (slotMeta) hsvTitleEl.textContent = slotMeta.label;
-    hsvSlotResetBtn.hidden = !customHex;
+    if (isCrayon) {
+      hsvTitleEl.textContent = activeColorSlot === "ink" ? "主色墨" : "交替色";
+      hsvSlotResetBtn.textContent = "↺ 恢复默认";
+      hsvSlotResetBtn.hidden = !customHex && cp?.palettePreset === "cobalt-crimson";
+    } else {
+      if (slotMeta) hsvTitleEl.textContent = slotMeta.label;
+      hsvSlotResetBtn.textContent = "↺ 跟随封面";
+      hsvSlotResetBtn.hidden = !customHex;
+    }
     if (hsvSvCtx) {
       const w = hsvSvCanvas.width;
       const h = hsvSvCanvas.height;
@@ -1490,16 +1752,44 @@ export function createImmersiveLyricsController(
   }
 
   function syncStudioUiFromPrefs() {
+    const isCrayon = isCrayonMotionActive();
+    const cp = getCrayonPrefs();
+    studioDrawer.classList.toggle("is-crayon-mode", isCrayon);
+
     bgGridEl.querySelectorAll<HTMLButtonElement>("[data-bg-card]").forEach((btn) => {
-      const id = btn.dataset.bgCard as ImmersiveBgMode;
-      btn.setAttribute("aria-pressed", String(id === studioPrefs.bgMode));
-      btn.classList.toggle("is-previewing", Boolean(previewBgMode && previewBgMode === id && id !== studioPrefs.bgMode));
+      const id = btn.dataset.bgCard || "";
+      if (id === "water") {
+        btn.hidden = !isCrayon;
+        const pressed = isCrayon && isOpaqueBgMode(studioPrefs.bgMode);
+        const previewing = isCrayon && Boolean(previewBgMode && isOpaqueBgMode(previewBgMode) && !isOpaqueBgMode(studioPrefs.bgMode));
+        btn.setAttribute("aria-pressed", String(pressed));
+        btn.classList.toggle("is-previewing", previewing);
+        return;
+      }
+      if (id === "optical" || id === "stage") {
+        btn.hidden = isCrayon;
+      }
+      const modeId = id as ImmersiveBgMode;
+      btn.setAttribute("aria-pressed", String(modeId === studioPrefs.bgMode));
+      btn.classList.toggle("is-previewing", Boolean(previewBgMode && previewBgMode === modeId && modeId !== studioPrefs.bgMode));
     });
 
-    const showOptPanel = studioPrefs.bgMode === "optical";
+    const showOptPanel = !isCrayon && studioPrefs.bgMode === "optical";
+    const showFloatPanel = studioPrefs.bgMode === "floating";
+    floatStudioPanelEl.hidden = !showFloatPanel;
     optPalBlockEl.hidden = !showOptPanel;
     optPanelEl.hidden = !showOptPanel;
-    bgNoteEl.hidden = showOptPanel;
+    bgNoteEl.hidden = isCrayon || showOptPanel || showFloatPanel;
+    if (showFloatPanel) {
+      const fp = getFloatingPrefs();
+      floatStudioPanelEl.querySelectorAll<HTMLInputElement>("input[data-float-key]").forEach((input) => {
+        const key = input.dataset.floatKey as keyof FloatingStagePrefs;
+        const pctVal = Math.round(fp[key] * 100);
+        input.value = String(pctVal);
+        const out = floatStudioPanelEl.querySelector<HTMLElement>(`output[data-float-out="${key}"]`);
+        if (out) out.textContent = `${pctVal}%`;
+      });
+    }
 
     const appLight = isAppLightTheme();
     const coverPal = resolveOpticalPalette("cover", effectiveCoverInput(), appLight);
@@ -1507,49 +1797,90 @@ export function createImmersiveLyricsController(
     if (coverDot) coverDot.style.background = coverPal.swatchCss;
     const colorCoverDot = colorPresetsEl.querySelector<HTMLElement>("[data-color-cover-dot]");
     if (colorCoverDot) colorCoverDot.style.background = coverPal.swatchCss;
+    const crayonCoverDot = crayonColorPresetsEl.querySelector<HTMLElement>("[data-crayon-cover-dot]");
+    if (crayonCoverDot) crayonCoverDot.style.background = coverPal.swatchCss;
     const coverBadge = palGridEl.querySelector<HTMLElement>("[data-cover-mode-badge]");
     if (coverBadge) coverBadge.textContent = appLight ? "水彩浅底" : "流光暗底";
 
-    // Sync 5-Channel Compact Swatch Dock & inline bespoke HSV studio with resolved live cover-following colors
-    const smartBase = buildSmartStageTheme(isLightSurfaceNow());
-    const ov = studioPrefs.lyricColors;
-    const hasAnyCustomColor = LYRIC_COLOR_SLOTS.some((s) => Boolean(ov[s.key]));
-    colorResetBtn.hidden = !hasAnyCustomColor;
-    colorResetBtn.classList.toggle("is-active", hasAnyCustomColor);
+    colorPresetsEl.hidden = isCrayon;
+    crayonColorPresetsEl.hidden = !isCrayon;
 
-    colorPresetsEl.querySelectorAll<HTMLButtonElement>("[data-color-preset]").forEach((btn) => {
-      const pid = btn.dataset.colorPreset || "";
-      const preset = LYRIC_COLOR_PRESETS.find((p) => p.id === pid);
-      if (!preset) return;
-      const matches =
-        pid === "cover"
-          ? !hasAnyCustomColor
-          : LYRIC_COLOR_SLOTS.every((s) => (ov[s.key] || "") === (preset.colors[s.key] || ""));
-      btn.setAttribute("aria-pressed", String(matches));
-    });
-
-    for (const slot of LYRIC_COLOR_SLOTS) {
-      const customHex = ov[slot.key];
-      const resolvedHex =
-        customHex ??
-        (slot.key === "ink"
-          ? smartBase.ink
-          : slot.key === "dim"
-            ? smartBase.dim
-            : slot.key === "watermark"
-              ? (smartBase.watermark ?? smartBase.accent)
-              : slot.key === "motif"
-                ? (smartBase.motif ?? smartBase.accent)
-                : smartBase.accent);
-      const safeHex = /^#[0-9a-fA-F]{6}$/.test(resolvedHex) ? resolvedHex.toLowerCase() : "#d8d2c8";
-      resolvedSlotHexMap[slot.key] = safeHex;
-      const well = colorSlotsEl.querySelector<HTMLButtonElement>(`[data-color-slot="${slot.key}"]`);
-      const dot = colorSlotsEl.querySelector<HTMLElement>(`[data-color-dot="${slot.key}"]`);
-      if (well) {
-        well.classList.toggle("is-custom", Boolean(customHex));
-        well.title = customHex ? `${slot.label} · ${safeHex.toUpperCase()}` : `${slot.label} · 跟随封面`;
+    const lightSurface = isLightSurfaceNow();
+    if (isCrayon) {
+      if (activeColorSlot && activeColorSlot !== "ink" && activeColorSlot !== "accent") {
+        setActiveColorSlot(null);
       }
-      if (dot) dot.style.background = safeHex;
+      const hasCustom = cp.palettePreset !== "cobalt-crimson" || Boolean(cp.ink || cp.accent);
+      colorResetBtn.hidden = !hasCustom;
+      colorResetBtn.classList.toggle("is-active", hasCustom);
+      crayonColorPresetsEl.querySelectorAll<HTMLButtonElement>("[data-crayon-color-preset]").forEach((btn) => {
+        const pid = btn.dataset.crayonColorPreset || "";
+        btn.setAttribute("aria-pressed", String(pid === cp.palettePreset && !cp.ink && !cp.accent));
+      });
+      const resolvedCrayon = resolveCrayonDisplayHexes(lightSurface);
+      for (const slot of LYRIC_COLOR_SLOTS) {
+        const well = colorSlotsEl.querySelector<HTMLButtonElement>(`[data-color-slot="${slot.key}"]`);
+        const dot = colorSlotsEl.querySelector<HTMLElement>(`[data-color-dot="${slot.key}"]`);
+        const nameEl = well?.querySelector<HTMLElement>(".imm-well-name");
+        const visible = slot.key === "ink" || slot.key === "accent";
+        if (well) well.hidden = !visible;
+        if (!visible) continue;
+        const label = slot.key === "ink" ? "主色墨" : "交替色";
+        const customHex = slot.key === "ink" ? cp.ink : cp.accent;
+        const safeHex = slot.key === "ink" ? resolvedCrayon.ink : resolvedCrayon.accent;
+        resolvedSlotHexMap[slot.key] = safeHex;
+        if (nameEl) nameEl.textContent = label;
+        if (well) {
+          well.classList.toggle("is-custom", Boolean(customHex));
+          well.title = customHex ? `${label} · ${safeHex.toUpperCase()}` : `${label} · ${safeHex.toUpperCase()}`;
+        }
+        if (dot) dot.style.background = safeHex;
+      }
+    } else {
+      // Sync 5-Channel Compact Swatch Dock & inline bespoke HSV studio with resolved live cover-following colors
+      const smartBase = buildSmartStageTheme(lightSurface);
+      const ov = studioPrefs.lyricColors;
+      const hasAnyCustomColor = LYRIC_COLOR_SLOTS.some((s) => Boolean(ov[s.key]));
+      colorResetBtn.hidden = !hasAnyCustomColor;
+      colorResetBtn.classList.toggle("is-active", hasAnyCustomColor);
+
+      colorPresetsEl.querySelectorAll<HTMLButtonElement>("[data-color-preset]").forEach((btn) => {
+        const pid = btn.dataset.colorPreset || "";
+        const preset = LYRIC_COLOR_PRESETS.find((p) => p.id === pid);
+        if (!preset) return;
+        const matches =
+          pid === "cover"
+            ? !hasAnyCustomColor
+            : LYRIC_COLOR_SLOTS.every((s) => (ov[s.key] || "") === (preset.colors[s.key] || ""));
+        btn.setAttribute("aria-pressed", String(matches));
+      });
+
+      for (const slot of LYRIC_COLOR_SLOTS) {
+        const customHex = ov[slot.key];
+        const resolvedHex =
+          customHex ??
+          (slot.key === "ink"
+            ? smartBase.ink
+            : slot.key === "dim"
+              ? smartBase.dim
+              : slot.key === "watermark"
+                ? (smartBase.watermark ?? smartBase.accent)
+                : slot.key === "motif"
+                  ? (smartBase.motif ?? smartBase.accent)
+                  : smartBase.accent);
+        const safeHex = /^#[0-9a-fA-F]{6}$/.test(resolvedHex) ? resolvedHex.toLowerCase() : "#d8d2c8";
+        resolvedSlotHexMap[slot.key] = safeHex;
+        const well = colorSlotsEl.querySelector<HTMLButtonElement>(`[data-color-slot="${slot.key}"]`);
+        const dot = colorSlotsEl.querySelector<HTMLElement>(`[data-color-dot="${slot.key}"]`);
+        const nameEl = well?.querySelector<HTMLElement>(".imm-well-name");
+        if (well) {
+          well.hidden = false;
+          well.classList.toggle("is-custom", Boolean(customHex));
+          well.title = customHex ? `${slot.label} · ${safeHex.toUpperCase()}` : `${slot.label} · 跟随封面`;
+        }
+        if (nameEl) nameEl.textContent = slot.shortLabel;
+        if (dot) dot.style.background = safeHex;
+      }
     }
     if (activeColorSlot) {
       paintImmHsvPicker();
@@ -1583,6 +1914,22 @@ export function createImmersiveLyricsController(
       btn.setAttribute("aria-pressed", String(btn.dataset.motionId === studioPrefs.motionStyleId));
     });
 
+    crayonMotionPanelEl.hidden = !isCrayon;
+    if (isCrayon) {
+      crayonMotionPanelEl.querySelectorAll<HTMLInputElement>("input[data-crayon-key]").forEach((input) => {
+        const key = input.dataset.crayonKey as keyof Pick<
+          CrayonStudioPrefs,
+          "rippleStrength" | "scatterStrength" | "waxRoughness" | "dofStrength"
+        >;
+        const val = cp[key];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          input.value = String(val);
+          const out = crayonMotionPanelEl.querySelector<HTMLElement>(`output[data-crayon-out="${key}"]`);
+          if (out) out.textContent = val.toFixed(2);
+        }
+      });
+    }
+
     const pct = Math.round(studioPrefs.lyricScale * 100);
     scaleRange.value = String(pct);
     scaleOut.textContent = `${pct}%`;
@@ -1591,10 +1938,25 @@ export function createImmersiveLyricsController(
       btn.setAttribute("aria-pressed", String(Math.abs(Number(btn.dataset.lyricScale) - studioPrefs.lyricScale) < 0.015));
     });
 
+    crayonFontSectionEl.hidden = !isCrayon;
+    crayonFontDividerEl.hidden = !isCrayon;
+    typeLabelEl.textContent = isCrayon ? "手写与印刷字体 · 点击即刻换字" : "歌词字体 · 悬停粒子重构预览";
+
+    crayonFontSectionEl.querySelectorAll<HTMLButtonElement>("[data-font-id]").forEach((btn) => {
+      const fid = btn.dataset.fontId as CrayonStudioFontId;
+      btn.setAttribute("aria-checked", String(isCrayon && fid === cp.fontId));
+      btn.classList.toggle("is-previewing", Boolean(isCrayon && previewCrayonFontId && previewCrayonFontId === fid && fid !== cp.fontId));
+    });
+
     fontListEl.querySelectorAll<HTMLButtonElement>("[data-font-id]").forEach((btn) => {
       const fid = btn.dataset.fontId as ImmersiveFontId;
-      btn.setAttribute("aria-checked", String(fid === studioPrefs.fontId));
-      btn.classList.toggle("is-previewing", Boolean(previewFontId && previewFontId === fid && fid !== studioPrefs.fontId));
+      if (isCrayon) {
+        btn.setAttribute("aria-checked", String(fid === cp.fontId));
+        btn.classList.toggle("is-previewing", Boolean(previewCrayonFontId && previewCrayonFontId === fid && fid !== cp.fontId));
+      } else {
+        btn.setAttribute("aria-checked", String(fid === studioPrefs.fontId));
+        btn.classList.toggle("is-previewing", Boolean(previewFontId && previewFontId === fid && fid !== studioPrefs.fontId));
+      }
     });
   }
 
@@ -1605,6 +1967,7 @@ export function createImmersiveLyricsController(
       clearFontHoverPreview(true);
     }
     studioTab = next;
+    floatTuneBtn.setAttribute("aria-pressed", String(studioOpen && studioTab === "backdrop"));
     studioTabsEl.querySelectorAll<HTMLButtonElement>("[data-studio-tab]").forEach((btn) => {
       btn.setAttribute("aria-selected", String(btn.dataset.studioTab === next));
     });
@@ -1612,7 +1975,10 @@ export function createImmersiveLyricsController(
       pane.hidden = pane.dataset.studioPane !== next;
     });
     requestAnimationFrame(syncStudioTabSlider);
-    if (next === "type") warmRemainingFontsIdle();
+    if (next === "type") {
+      warmRemainingFontsIdle();
+      if (isCrayonMotionActive()) warmCrayonHwFonts();
+    }
   }
 
   function setStudioOpen(next: boolean, tab?: StudioTabId) {
@@ -1622,17 +1988,24 @@ export function createImmersiveLyricsController(
     document.body.classList.toggle("imm-studio-open", openState && next);
     studioTrigger.setAttribute("aria-expanded", String(next));
     studioTrigger.setAttribute("aria-pressed", String(next));
+    floatTuneBtn.setAttribute("aria-pressed", String(next && studioTab === "backdrop"));
     studioDrawer.hidden = !next;
     studioDrawer.classList.toggle("is-open", next);
+    if (next && openState && isFloatingMode() && floatLocked) {
+      floatTopRevealed = true;
+      document.body.classList.add("imm-float-top-reveal");
+      setFloatTempInteractive(true);
+    }
     hooks.onStudioOpenChange?.(openState && next);
     if (next) {
       overlay.classList.remove("is-hud-idle");
       if (hudIdleTimer !== undefined) window.clearTimeout(hudIdleTimer);
       syncStudioUiFromPrefs();
       requestAnimationFrame(syncStudioTabSlider);
-      // Proactively prewarm optical shader & remaining offline fonts as soon as drawer opens!
-      prewarmOpticalBackdrop();
+      // Proactively prewarm optical shader (skip when Crayon opaque water is active!) & offline fonts
+      if (!isCrayonPaperStageActive()) prewarmOpticalBackdrop();
       warmRemainingFontsIdle();
+      if (isCrayonMotionActive()) warmCrayonHwFonts();
     } else {
       clearBgHoverPreview(true);
       clearPaletteHoverPreview();
@@ -1869,7 +2242,12 @@ export function createImmersiveLyricsController(
     return studioPrefs.bgMode === "floating";
   }
 
+  function isCrayonPaperStageActive(): boolean {
+    return studioPrefs.motionStyleId === "crayon" && isOpaqueBgMode(effectiveBgMode());
+  }
+
   function isLightSurfaceNow(): boolean {
+    if (isCrayonPaperStageActive()) return isAppLightTheme();
     const effMode = effectiveBgMode();
     if (effMode === "optical") {
       return resolveOpticalPalette(effectivePaletteId(), effectiveCoverInput(), isAppLightTheme()).isLight;
@@ -1982,21 +2360,31 @@ export function createImmersiveLyricsController(
   }
 
   function syncFloatVisualVars() {
-    const effectiveBgAlpha = floatLocked ? floatBgAlpha : Math.max(0.012, floatBgAlpha);
+    const fp = getFloatingPrefs();
+    const floatingActive = openState && isFloatingMode();
+    const effectiveBgAlpha = floatLocked ? fp.dimAlpha : Math.max(0.012, fp.dimAlpha);
     overlay.style.setProperty("--imm-float-bg-alpha", effectiveBgAlpha.toFixed(3));
-    overlay.style.setProperty("--imm-float-text-alpha", floatTextAlpha.toFixed(2));
-    floatBgRange.value = String(Math.round(floatBgAlpha * 100));
-    floatBgVal.textContent = `${Math.round(floatBgAlpha * 100)}%`;
-    floatTextRange.value = String(Math.round(floatTextAlpha * 100));
-    floatTextVal.textContent = `${Math.round(floatTextAlpha * 100)}%`;
+    overlay.style.setProperty("--imm-float-vignette", fp.vignette.toFixed(3));
+    overlay.style.setProperty("--imm-float-text-alpha", fp.textAlpha.toFixed(2));
+    document.documentElement.style.setProperty("--imm-float-bar-alpha", fp.barAlpha.toFixed(3));
+    document.body.classList.toggle("imm-float-bar-ghost", floatingActive && fp.barAlpha < 0.55);
+    document.body.classList.toggle("imm-float-bar-clear", floatingActive && fp.barAlpha < 0.35);
+    floatStudioPanelEl.querySelectorAll<HTMLInputElement>("input[data-float-key]").forEach((input) => {
+      const key = input.dataset.floatKey as keyof FloatingStagePrefs;
+      const pctVal = Math.round(fp[key] * 100);
+      input.value = String(pctVal);
+      const out = floatStudioPanelEl.querySelector<HTMLElement>(`output[data-float-out="${key}"]`);
+      if (out) out.textContent = `${pctVal}%`;
+    });
     floatBarEl.querySelectorAll<HTMLButtonElement>("[data-float-ink]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.floatInk === floatInk));
     });
+    floatTuneBtn.setAttribute("aria-pressed", String(studioOpen && studioTab === "backdrop"));
     floatPinBtn.setAttribute("aria-pressed", String(floatPinned));
     floatFullBtn.setAttribute("aria-pressed", String(floatFull));
     floatFullBtn.textContent = floatFull ? "还原" : "铺满";
     floatLockBtn.setAttribute("aria-pressed", String(floatLocked));
-    floatLockBtn.textContent = floatLocked ? "🔓 解除穿透" : "🔒 穿透";
+    floatLockBtn.textContent = floatLocked ? "🔓 解锁" : "🔒 穿透";
     floatLockBtn.title = floatLocked
       ? "当前已穿透中央歌词区 · 点此解除穿透"
       : "锁定中央歌词区鼠标穿透（底部播放栏永不穿透，移至顶部边缘可随时呼出顶栏与退出键）";
@@ -2031,6 +2419,22 @@ export function createImmersiveLyricsController(
 
   function buildStageTheme(lightSurface: boolean): StageTheme {
     const base = buildSmartStageTheme(lightSurface);
+    if (isCrayonMotionActive()) {
+      const cp = getCrayonPrefs();
+      if (cp.palettePreset === "cover") {
+        return {
+          ...base,
+          lightSurface,
+        };
+      }
+      const pair = resolveCrayonDisplayHexes(lightSurface);
+      return {
+        ...base,
+        ink: pair.ink,
+        accent: pair.accent,
+        lightSurface,
+      };
+    }
     const ov = studioPrefs.lyricColors;
     const wm = ov.watermark ?? base.watermark;
     const mf = ov.motif ?? base.motif;
@@ -2074,7 +2478,7 @@ export function createImmersiveLyricsController(
           : 0;
 
       stagePool.setAppearance({
-        transparent: true,
+        transparent: !isCrayonPaperStageActive(),
         theme: nextTheme,
         lyricScale: studioPrefs.lyricScale,
         liveScalePreview,
@@ -2144,7 +2548,7 @@ export function createImmersiveLyricsController(
     if (prevEff === "optical" && nextEff !== "optical") {
       opticalFadeKeepAliveUntil = performance.now() + 520;
     }
-    if (nextEff === "optical") {
+    if (nextEff === "optical" && !isCrayonMotionActive()) {
       const ob = ensureOpticalBackdrop();
       if (ob) {
         ob.setParams(studioPrefs.optical);
@@ -2156,6 +2560,8 @@ export function createImmersiveLyricsController(
           ripples: opticalRipples,
         }, 0.016);
       }
+    } else if (isCrayonPaperStageActive()) {
+      opticalBackdrop?.suspend();
     }
 
     const isPreviewing = previewBgMode !== null;
@@ -2282,6 +2688,16 @@ export function createImmersiveLyricsController(
       fontPreviewLeaveTimer = undefined;
     }
     const doRevert = () => {
+      if (isCrayonMotionActive()) {
+        if (previewCrayonFontId === null) return;
+        previewCrayonFontId = null;
+        syncStudioUiFromPrefs();
+        pushCrayonParamsToStage();
+        if (openState && !isUntimedTrack) {
+          stagePool?.render(alignedStageTime(lastTimeSec), lastAudio);
+        }
+        return;
+      }
       if (previewFontId === null && appliedFontId === studioPrefs.fontId) return;
       previewFontId = null;
       syncStudioUiFromPrefs();
@@ -2335,7 +2751,7 @@ export function createImmersiveLyricsController(
     lastMountedLightSurface = lightSurface;
     overlay.classList.toggle("is-light-surface", openState && lightSurface);
 
-    if (effectiveBgMode() === "optical") {
+    if (effectiveBgMode() === "optical" && !isCrayonMotionActive()) {
       const ob = ensureOpticalBackdrop();
       if (ob) {
         ob.setSize(w, h, dpr);
@@ -2362,11 +2778,12 @@ export function createImmersiveLyricsController(
         dpr,
         theme: initTheme,
         fontFamily: preset.stack,
-        transparent: true,
+        transparent: !isCrayonPaperStageActive(),
         lyricScale: studioPrefs.lyricScale,
       },
       studioPrefs.motionStyleId,
     );
+    pushCrayonParamsToStage();
     stagePool.setLines(isUntimedTrack ? [] : stageLines, true);
     const initT = alignedStageTime(lastTimeSec);
     stagePool.ensureActiveMounted(initT, lastAudio);
@@ -2416,14 +2833,15 @@ export function createImmersiveLyricsController(
   bgGridEl.addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse") return;
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-bg-card]");
-    if (!card) return;
-    const target = card.dataset.bgCard as ImmersiveBgMode;
+    if (!card || card.hidden) return;
+    const rawTarget = card.dataset.bgCard || "";
+    const target = (rawTarget === "water" ? "optical" : rawTarget) as ImmersiveBgMode;
     if (previewLeaveTimer !== undefined) {
       window.clearTimeout(previewLeaveTimer);
       previewLeaveTimer = undefined;
     }
-    // Immediate background prewarm (zero compile stutter when preview kicks in!)
-    if (target === "optical") prewarmOpticalBackdrop();
+    // Immediate background prewarm (skip optical prewarm when Crayon water is active!)
+    if (target === "optical" && !isCrayonMotionActive()) prewarmOpticalBackdrop();
     if (target === effectiveBgMode()) return;
 
     if (previewIntentTimer !== undefined) window.clearTimeout(previewIntentTimer);
@@ -2446,8 +2864,10 @@ export function createImmersiveLyricsController(
 
   bgGridEl.addEventListener("click", (e) => {
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-bg-card]");
-    const next = card?.dataset.bgCard as ImmersiveBgMode | undefined;
-    if (!next) return;
+    if (!card || card.hidden) return;
+    const rawNext = card.dataset.bgCard || "";
+    if (!rawNext) return;
+    const next = (rawNext === "water" ? "optical" : rawNext) as ImmersiveBgMode;
     applyBgMode(next);
   });
 
@@ -2551,11 +2971,66 @@ export function createImmersiveLyricsController(
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-motion-id]");
     const id = card?.dataset.motionId;
     if (!id || id === studioPrefs.motionStyleId) return;
+    previewCrayonFontId = null;
     studioPrefs.motionStyleId = id;
     persistStudioPrefs(studioPrefs, true);
+    if (id === "crayon") {
+      warmCrayonHwFonts();
+      if (isOpaqueBgMode(effectiveBgMode())) opticalBackdrop?.suspend();
+    } else if (effectiveBgMode() === "optical") {
+      prewarmOpticalBackdrop();
+    }
     syncStudioUiFromPrefs();
+    syncBodyClasses();
     if (stagePool) {
-      void stagePool.switchStyle(id, () => alignedStageTime(lastTimeSec), () => lastAudio);
+      pushCrayonParamsToStage();
+      void stagePool.switchStyle(id, () => alignedStageTime(lastTimeSec), () => lastAudio).then(() => {
+        pushCrayonParamsToStage();
+        if (id !== "crayon") {
+          stagePool?.setFontFamily(getFontPreset(studioPrefs.fontId).stack);
+        }
+        applyStageAppearanceInPlace(false);
+        syncBodyClasses();
+      });
+    }
+  });
+
+  // Tab 2 (Crayon): 4 real-time native crayon stage sliders + reset
+  crayonMotionPanelEl.querySelectorAll<HTMLInputElement>("input[data-crayon-key]").forEach((input) => {
+    const key = input.dataset.crayonKey as keyof Pick<
+      CrayonStudioPrefs,
+      "rippleStrength" | "scatterStrength" | "waxRoughness" | "dofStrength"
+    >;
+    input.addEventListener("input", () => {
+      const val = Number(input.value);
+      if (!Number.isFinite(val)) return;
+      updateCrayonPrefs({ [key]: val }, false);
+      const out = crayonMotionPanelEl.querySelector<HTMLElement>(`output[data-crayon-out="${key}"]`);
+      if (out) out.textContent = val.toFixed(2);
+      pushCrayonParamsToStage();
+      if (openState && !isUntimedTrack) {
+        stagePool?.render(alignedStageTime(lastTimeSec), lastAudio);
+      }
+    });
+    input.addEventListener("change", () => {
+      persistStudioPrefs(studioPrefs, true);
+    });
+  });
+
+  crayonResetBtn.addEventListener("click", () => {
+    updateCrayonPrefs(
+      {
+        rippleStrength: DEFAULT_CRAYON_STUDIO_PREFS.rippleStrength,
+        scatterStrength: DEFAULT_CRAYON_STUDIO_PREFS.scatterStrength,
+        waxRoughness: DEFAULT_CRAYON_STUDIO_PREFS.waxRoughness,
+        dofStrength: DEFAULT_CRAYON_STUDIO_PREFS.dofStrength,
+      },
+      true,
+    );
+    pushCrayonParamsToStage();
+    syncStudioUiFromPrefs();
+    if (openState && !isUntimedTrack) {
+      stagePool?.render(alignedStageTime(lastTimeSec), lastAudio);
     }
   });
 
@@ -2594,16 +3069,42 @@ export function createImmersiveLyricsController(
   });
   scaleResetBtn.addEventListener("click", () => applyLyricScale(1.0, true));
 
-  // 5-Channel Compact Swatch Dock + Inline Bespoke 2D HSV Studio (60fps live stage tint, zero native OS color dialog)
+  // 5-Channel (CineType) / 2-Channel (Crayon) Compact Swatch Dock + Inline Bespoke 2D HSV Studio (60fps live tint)
   function commitActiveSlotHex(hex: string, persistNow: boolean) {
     if (!activeColorSlot || !/^#[0-9a-f]{6}$/i.test(hex)) return;
     const norm = hex.toLowerCase();
+    if (isCrayonMotionActive()) {
+      if (activeColorSlot !== "ink" && activeColorSlot !== "accent") return;
+      const resolved = resolveCrayonDisplayHexes(isLightSurfaceNow());
+      const patch: Partial<CrayonStudioPrefs> = {
+        palettePreset: "custom",
+        ink: activeColorSlot === "ink" ? norm : resolved.ink,
+        accent: activeColorSlot === "accent" ? norm : resolved.accent,
+      };
+      updateCrayonPrefs(patch, persistNow);
+      resolvedSlotHexMap[activeColorSlot] = norm;
+      pushCrayonParamsToStage();
+      syncStudioUiFromPrefs();
+      if (openState) applyStageAppearanceInPlace(false, 0);
+      return;
+    }
     studioPrefs.lyricColors[activeColorSlot] = norm;
     resolvedSlotHexMap[activeColorSlot] = norm;
     persistStudioPrefs(studioPrefs, persistNow);
     syncStudioUiFromPrefs();
     if (openState) applyStageAppearanceInPlace(false, persistNow ? 220 : false);
   }
+
+  crayonColorPresetsEl.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-crayon-color-preset]");
+    const pid = btn?.dataset.crayonColorPreset as CrayonColorPresetId | undefined;
+    if (!pid) return;
+    updateCrayonPrefs({ palettePreset: pid, ink: undefined, accent: undefined }, true);
+    pushCrayonParamsToStage();
+    syncStudioUiFromPrefs();
+    if (activeColorSlot) setActiveColorSlot(activeColorSlot);
+    if (openState) applyStageAppearanceInPlace(false, 0);
+  });
 
   colorPresetsEl.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-color-preset]");
@@ -2619,6 +3120,14 @@ export function createImmersiveLyricsController(
   });
 
   colorResetBtn.addEventListener("click", () => {
+    if (isCrayonMotionActive()) {
+      updateCrayonPrefs({ palettePreset: "cobalt-crimson", ink: undefined, accent: undefined }, true);
+      pushCrayonParamsToStage();
+      syncStudioUiFromPrefs();
+      if (activeColorSlot) setActiveColorSlot(activeColorSlot);
+      if (openState) applyStageAppearanceInPlace(false, 0);
+      return;
+    }
     if (!LYRIC_COLOR_SLOTS.some((s) => Boolean(studioPrefs.lyricColors[s.key]))) return;
     studioPrefs.lyricColors = {};
     persistStudioPrefs(studioPrefs, true);
@@ -2630,14 +3139,31 @@ export function createImmersiveLyricsController(
   colorSlotsEl.addEventListener("click", (e) => {
     const well = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-color-slot]");
     const slotKey = well?.dataset.colorSlot as LyricColorSlotKey | undefined;
-    if (!slotKey) return;
+    if (!slotKey || well?.hidden) return;
     setActiveColorSlot(activeColorSlot === slotKey ? null : slotKey);
   });
 
   hsvCloseBtn.addEventListener("click", () => setActiveColorSlot(null));
 
   hsvSlotResetBtn.addEventListener("click", () => {
-    if (!activeColorSlot || !studioPrefs.lyricColors[activeColorSlot]) return;
+    if (!activeColorSlot) return;
+    if (isCrayonMotionActive()) {
+      const def = isLightSurfaceNow() ? CRAYON_COLOR_PRESETS[0].light : CRAYON_COLOR_PRESETS[0].dark;
+      const cp = getCrayonPrefs();
+      const otherKey = activeColorSlot === "ink" ? "accent" : "ink";
+      const hasOtherCustom = Boolean(cp[otherKey]);
+      if (!hasOtherCustom) {
+        updateCrayonPrefs({ palettePreset: "cobalt-crimson", ink: undefined, accent: undefined }, true);
+      } else {
+        updateCrayonPrefs({ [activeColorSlot]: def[activeColorSlot as "ink" | "accent"] }, true);
+      }
+      pushCrayonParamsToStage();
+      syncStudioUiFromPrefs();
+      setActiveColorSlot(activeColorSlot);
+      if (openState) applyStageAppearanceInPlace(false, 0);
+      return;
+    }
+    if (!studioPrefs.lyricColors[activeColorSlot]) return;
     delete studioPrefs.lyricColors[activeColorSlot];
     persistStudioPrefs(studioPrefs, true);
     syncStudioUiFromPrefs();
@@ -2718,12 +3244,70 @@ export function createImmersiveLyricsController(
     commitActiveSlotHex(hex, true);
   });
 
-  // Tab 3: Film Typography picker — Hover live-tracking particle preview + zero-double-morph commit!
+  // Tab 3: Film Typography picker — CineType particle morph / Crayon clean direct live switch (3 handwritten + 6 editorial)
+  function handleCrayonFontHover(nextId: CrayonStudioFontId) {
+    if (fontPreviewLeaveTimer !== undefined) {
+      window.clearTimeout(fontPreviewLeaveTimer);
+      fontPreviewLeaveTimer = undefined;
+    }
+    const cur = previewCrayonFontId ?? getCrayonPrefs().fontId;
+    if (nextId === cur) return;
+    if (fontPreviewIntentTimer !== undefined) window.clearTimeout(fontPreviewIntentTimer);
+    fontPreviewIntentTimer = window.setTimeout(() => {
+      fontPreviewIntentTimer = undefined;
+      if (!studioOpen || !openState || studioTab !== "type" || !isCrayonMotionActive()) return;
+      previewCrayonFontId = nextId === getCrayonPrefs().fontId ? null : nextId;
+      syncStudioUiFromPrefs();
+      pushCrayonParamsToStage(nextId);
+      if (openState && !isUntimedTrack) {
+        stagePool?.render(alignedStageTime(lastTimeSec), lastAudio);
+      }
+    }, 65);
+  }
+
+  function handleCrayonFontClick(nextId: CrayonStudioFontId) {
+    if (fontPreviewIntentTimer !== undefined) {
+      window.clearTimeout(fontPreviewIntentTimer);
+      fontPreviewIntentTimer = undefined;
+    }
+    if (fontPreviewLeaveTimer !== undefined) {
+      window.clearTimeout(fontPreviewLeaveTimer);
+      fontPreviewLeaveTimer = undefined;
+    }
+    previewCrayonFontId = null;
+    updateCrayonPrefs({ fontId: nextId }, true);
+    pushCrayonParamsToStage(nextId);
+    syncStudioUiFromPrefs();
+    if (openState && !isUntimedTrack) {
+      stagePool?.render(alignedStageTime(lastTimeSec), lastAudio);
+    }
+  }
+
+  crayonFontSectionEl.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse" || !isCrayonMotionActive()) return;
+    const item = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-font-id]");
+    const nextId = item?.dataset.fontId as CrayonStudioFontId | undefined;
+    if (nextId) handleCrayonFontHover(nextId);
+  });
+  crayonFontSectionEl.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse") return;
+    clearFontHoverPreview(false);
+  });
+  crayonFontSectionEl.addEventListener("click", (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-font-id]");
+    const nextId = item?.dataset.fontId as CrayonStudioFontId | undefined;
+    if (nextId && isCrayonMotionActive()) handleCrayonFontClick(nextId);
+  });
+
   fontListEl.addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse") return;
     const item = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-font-id]");
     const nextId = item?.dataset.fontId as ImmersiveFontId | undefined;
     if (!nextId) return;
+    if (isCrayonMotionActive()) {
+      handleCrayonFontHover(nextId);
+      return;
+    }
     if (fontPreviewLeaveTimer !== undefined) {
       window.clearTimeout(fontPreviewLeaveTimer);
       fontPreviewLeaveTimer = undefined;
@@ -2748,6 +3332,10 @@ export function createImmersiveLyricsController(
     const item = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-font-id]");
     const nextId = item?.dataset.fontId as ImmersiveFontId | undefined;
     if (!nextId) return;
+    if (isCrayonMotionActive()) {
+      handleCrayonFontClick(nextId);
+      return;
+    }
     if (fontPreviewIntentTimer !== undefined) {
       window.clearTimeout(fontPreviewIntentTimer);
       fontPreviewIntentTimer = undefined;
@@ -2784,9 +3372,12 @@ export function createImmersiveLyricsController(
         clearPaletteHoverPreview();
       }
     }
-    if (previewFontId !== null) {
-      const r = fontListEl.getBoundingClientRect();
-      if (r.width <= 0 || x < r.left - 8 || x > r.right + 8 || y < r.top - 8 || y > r.bottom + 8) {
+    if (previewFontId !== null || previewCrayonFontId !== null) {
+      const r1 = fontListEl.getBoundingClientRect();
+      const r2 = crayonFontSectionEl.hidden ? null : crayonFontSectionEl.getBoundingClientRect();
+      const inR1 = r1.width > 0 && x >= r1.left - 8 && x <= r1.right + 8 && y >= r1.top - 8 && y <= r1.bottom + 8;
+      const inR2 = Boolean(r2 && r2.width > 0 && x >= r2.left - 8 && x <= r2.right + 8 && y >= r2.top - 8 && y <= r2.bottom + 8);
+      if (!inR1 && !inR2) {
         if (fontPreviewLeaveTimer === undefined) clearFontHoverPreview(false);
       }
     }
@@ -2805,17 +3396,23 @@ export function createImmersiveLyricsController(
     appliedFontId = studioPrefs.fontId;
     opticalBackdrop?.setParams(studioPrefs.optical);
     opticalBackdrop?.setPaletteTarget(studioPrefs.optical.paletteId, effectiveCoverInput(), true, isAppLightTheme());
+    pushCrayonParamsToStage();
     syncBodyClasses();
     if (openState) {
-      const preset = getFontPreset(studioPrefs.fontId);
-      stagePool?.setFontFamily(preset.stack);
+      if (!isCrayonMotionActive()) {
+        const preset = getFontPreset(studioPrefs.fontId);
+        stagePool?.setFontFamily(preset.stack);
+      }
       applyStageAppearanceInPlace(false, false);
     }
   });
 
   const onOutsidePointerDown = (e: PointerEvent) => {
     const target = e.target as Node | null;
-    if (studioOpen && (!target || (!studioDrawer.contains(target) && !studioTrigger.contains(target)))) {
+    if (
+      studioOpen &&
+      (!target || (!studioDrawer.contains(target) && !studioTrigger.contains(target) && !floatTuneBtn.contains(target)))
+    ) {
       setStudioOpen(false);
     }
     if (matchMenuOpen && (!target || (!matchMenu.contains(target) && !matchTrigger.contains(target)))) {
@@ -2896,30 +3493,29 @@ export function createImmersiveLyricsController(
     }
   });
 
-  floatBgRange.addEventListener("input", () => {
-    floatBgAlpha = Math.max(0, Math.min(0.85, Number(floatBgRange.value) / 100));
-    syncFloatVisualVars();
+  floatTuneBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const shouldOpen = !studioOpen || studioTab !== "backdrop";
+    setStudioOpen(shouldOpen, "backdrop");
     bumpHudVisibility();
-  });
-  floatBgRange.addEventListener("change", () => {
-    try {
-      localStorage.setItem(LS_FLOAT_BG_ALPHA, floatBgAlpha.toFixed(2));
-    } catch {
-      /* ignore */
-    }
   });
 
-  floatTextRange.addEventListener("input", () => {
-    floatTextAlpha = Math.max(0.35, Math.min(1, Number(floatTextRange.value) / 100));
-    syncFloatVisualVars();
-    bumpHudVisibility();
+  floatStudioPanelEl.querySelectorAll<HTMLInputElement>("input[data-float-key]").forEach((input) => {
+    const key = input.dataset.floatKey as keyof FloatingStagePrefs;
+    input.addEventListener("input", () => {
+      const pct = Number(input.value);
+      if (!Number.isFinite(pct)) return;
+      updateFloatingPrefs({ [key]: pct / 100 }, false);
+      syncFloatVisualVars();
+    });
+    input.addEventListener("change", () => {
+      persistStudioPrefs(studioPrefs, true);
+    });
   });
-  floatTextRange.addEventListener("change", () => {
-    try {
-      localStorage.setItem(LS_FLOAT_TEXT_ALPHA, floatTextAlpha.toFixed(2));
-    } catch {
-      /* ignore */
-    }
+
+  floatResetBtn.addEventListener("click", () => {
+    updateFloatingPrefs({ ...DEFAULT_FLOATING_PREFS }, true);
+    syncFloatVisualVars();
   });
 
   floatPinBtn.addEventListener("click", () => {
@@ -2940,17 +3536,6 @@ export function createImmersiveLyricsController(
     syncElectronDesktopStage(floatFull);
     bumpHudVisibility();
   });
-
-  let floatTopRevealed = false;
-  const setFloatTempInteractive = (on: boolean) => {
-    if (floatTempInteractive !== on) {
-      floatTempInteractive = on;
-      const bridge = (window as unknown as {
-        __WALNUT_WINDOW__?: { setDesktopStageTempInteractive?: (v: boolean) => void };
-      }).__WALNUT_WINDOW__;
-      bridge?.setDesktopStageTempInteractive?.(on);
-    }
-  };
 
   const applyFloatLocked = (locked: boolean) => {
     floatLocked = locked;
@@ -2986,10 +3571,11 @@ export function createImmersiveLyricsController(
       startDrag?: () => void;
       endDrag?: () => void;
       onDesktopStageLockChange?: (cb: (locked: boolean) => void) => () => void;
+      onDesktopStageCursor?: (cb: (p: { x: number; y: number; inWin: boolean; anyMouseDown: boolean }) => void) => () => void;
     };
   }).__WALNUT_WINDOW__;
 
-  desktopBridge?.onDesktopStageLockChange?.((locked) => {
+  const offDesktopStageLockChange = desktopBridge?.onDesktopStageLockChange?.((locked) => {
     floatLocked = Boolean(locked);
     document.body.classList.toggle("imm-desktop-stage-locked", floatLocked);
     if (!floatLocked) {
@@ -3001,10 +3587,20 @@ export function createImmersiveLyricsController(
   });
 
   const startFloatDrag = (e: MouseEvent) => {
-    if (e.button !== 0 || !openState || !isFloatingMode() || floatLocked || floatFull) return;
+    if (e.button !== 0 || !openState || !isFloatingMode()) return;
     if ((e.target as HTMLElement | null)?.closest("button, input, label, .imm-font-menu")) return;
     e.preventDefault();
+    e.stopPropagation();
+    if (floatFull) {
+      floatFull = false;
+      syncBodyClasses();
+    }
     floatDragging = true;
+    if (floatLocked) {
+      floatTopRevealed = true;
+      document.body.classList.add("imm-float-top-reveal");
+      setFloatTempInteractive(true);
+    }
     overlay.classList.add("is-float-dragging");
     desktopBridge?.startDrag?.();
   };
@@ -3014,12 +3610,13 @@ export function createImmersiveLyricsController(
     overlay.classList.remove("is-float-dragging");
     desktopBridge?.endDrag?.();
   };
-  // 顶部栏拖动（与普通模式顶部拖条保持一致）
+  // 顶部栏拖动（无论是否锁定穿透或最大化/铺满，按住「⋮⋮ 拖动」均可直接拖走窗口）
   floatGripEl.addEventListener("mousedown", startFloatDrag);
   window.addEventListener("mouseup", endFloatDrag);
   window.addEventListener("blur", endFloatDrag);
 
-  // 三区智能穿透检测：中央歌词区 100% 穿透；底部播放栏（及弹出菜单）永不穿透；顶部边缘随时滑出完整顶栏与退出/解除穿透按钮
+  // 三区智能穿透检测（主进程 OS 光标 + 渲染层 mousemove 双保险）：
+  // 中央歌词区 100% 穿透；底部播放栏（及音量/音质/循环/睡眠弹窗）永不穿透；顶部边缘随时滑出完整顶栏与退出/解除穿透按钮
   const hitRect = (el: Element | null, x: number, y: number, pad = 12): boolean => {
     if (!el) return false;
     const r = el.getBoundingClientRect();
@@ -3027,39 +3624,89 @@ export function createImmersiveLyricsController(
     return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
   };
 
-  window.addEventListener(
-    "mousemove",
-    (e) => {
-      if (!openState || !isFloatingMode() || !floatLocked) return;
-      const x = e.clientX;
-      const y = e.clientY;
-      // 1) 顶部热区：移至顶部 26px 呼出完整控制栏，展开后在 146px 内或悬停菜单持续保持
-      if (!floatTopRevealed) {
-        if (y <= 26) floatTopRevealed = true;
+  const evaluateFloatCursorZones = (x: number, y: number, inWin = true, anyMouseDown = false) => {
+    if (!openState || !isFloatingMode() || !floatLocked) return;
+
+    // 正在通过「⋮⋮ 拖动」搬移悬浮窗口时，锁定顶栏可见与交互态；一旦系统松开鼠标键即刻收尾，绝不粘滞
+    if (floatDragging) {
+      if (!anyMouseDown) {
+        endFloatDrag();
       } else {
-        const inTopZone =
-          y <= 146 ||
-          (studioOpen && hitRect(studioDrawer, x, y, 14)) ||
-          (matchMenuOpen && hitRect(matchMenu, x, y, 14)) ||
-          hitRect(floatBarEl, x, y, 12) ||
-          hitRect(document.querySelector(".desktop-win-controls"), x, y, 12);
-        if (!inTopZone) floatTopRevealed = false;
+        floatTopRevealed = true;
+        document.body.classList.add("imm-float-top-reveal");
+        setFloatTempInteractive(true);
+        return;
       }
-      document.body.classList.toggle("imm-float-top-reveal", floatTopRevealed);
+    }
 
-      // 2) 底部播放栏区（永不穿透）+ 其附带浮层菜单
-      const bar = document.getElementById("player-bar");
-      const inBottomBar =
-        hitRect(bar, x, y, 12) ||
-        hitRect(document.querySelector(".quality-menu"), x, y, 10) ||
-        hitRect(document.querySelector(".lyrics-menu"), x, y, 10) ||
-        hitRect(document.querySelector(".loop-menu"), x, y, 10) ||
-        hitRect(document.querySelector(".sleep-menu"), x, y, 10);
+    // 正在拖动底部播放条进度/音量滑块时，全程保持窗口可交互，绝不因指针移出窄胶囊或视口底缘触发穿透断流
+    const bar = document.getElementById("player-bar");
+    if (bar?.querySelector(".pb-seek.dragging, .pb-volume.dragging")) {
+      setFloatTempInteractive(true);
+      return;
+    }
 
-      setFloatTempInteractive(floatTopRevealed || inBottomBar || studioOpen || matchMenuOpen);
-    },
-    { passive: true },
-  );
+    // 在底层其他软件中按住左/右键拖过透明歌词区时，绝不中途抢走焦点或弹出顶栏
+    if (anyMouseDown && !floatTempInteractive) {
+      if (floatTopRevealed && !studioOpen && !matchMenuOpen) {
+        floatTopRevealed = false;
+        document.body.classList.remove("imm-float-top-reveal");
+      }
+      setFloatTempInteractive(false);
+      return;
+    }
+
+    if (!inWin) {
+      if (!studioOpen && !matchMenuOpen) {
+        floatTopRevealed = false;
+        document.body.classList.remove("imm-float-top-reveal");
+        setFloatTempInteractive(false);
+      }
+      return;
+    }
+
+    // 1) 顶部热区：移至顶部 44px 呼出完整顶栏（退出× / 外观 / 解除穿透 / 白黑字 / 背板 / 字透），展开后在 160px 内或悬停抽屉持续保持
+    const inStudioDrawer = studioOpen && hitRect(studioDrawer, x, y, 16);
+    const inMatchPopup = matchMenuOpen && hitRect(matchMenu, x, y, 16);
+    if (!floatTopRevealed) {
+      if (y <= 44 || inStudioDrawer || inMatchPopup) floatTopRevealed = true;
+    } else {
+      const inTopZone =
+        y <= 160 ||
+        inStudioDrawer ||
+        inMatchPopup ||
+        hitRect(floatBarEl, x, y, 14) ||
+        hitRect(document.querySelector(".desktop-win-controls"), x, y, 14);
+      if (!inTopZone) floatTopRevealed = false;
+    }
+    document.body.classList.toggle("imm-float-top-reveal", floatTopRevealed);
+
+    // 2) 底部播放栏区（永不穿透）+ 音量弹窗及各类快捷菜单
+    const volPopOpen = bar?.querySelector(".pb-vol.is-open .pb-vol-pop, .pb-vol:has(.pb-volume.dragging) .pb-vol-pop") ?? null;
+    const inBottomBar =
+      hitRect(bar, x, y, 14) ||
+      hitRect(volPopOpen, x, y, 14) ||
+      hitRect(document.querySelector(".quality-menu:not(.is-closing)"), x, y, 12) ||
+      hitRect(document.querySelector(".lyrics-menu:not(.is-closing)"), x, y, 12) ||
+      hitRect(document.querySelector(".loop-menu:not(.is-closing)"), x, y, 12) ||
+      hitRect(document.querySelector(".sleep-menu:not(.is-closing)"), x, y, 12);
+
+    // 3) 任何打开的居中模态窗（设置 / 音源协议等）也绝不穿透锁死
+    const activeModal = document.querySelector(".modal-backdrop:not([hidden]) .terminal-modal, .source-consent-card");
+    const inModal = hitRect(activeModal, x, y, 16);
+
+    setFloatTempInteractive(floatTopRevealed || inBottomBar || inStudioDrawer || inMatchPopup || inModal);
+  };
+
+  const onFloatWindowMouseMove = (e: MouseEvent) => {
+    evaluateFloatCursorZones(e.clientX, e.clientY, true, e.buttons !== 0);
+  };
+  window.addEventListener("mousemove", onFloatWindowMouseMove, { passive: true });
+
+  const offDesktopStageCursor = desktopBridge?.onDesktopStageCursor?.((p) => {
+    if (!p || typeof p.x !== "number" || typeof p.y !== "number") return;
+    evaluateFloatCursorZones(p.x, p.y, Boolean(p.inWin), Boolean(p.anyMouseDown));
+  });
 
   closeBtn.addEventListener("click", () => controller.close());
 
@@ -3205,7 +3852,7 @@ export function createImmersiveLyricsController(
         const w = Math.max(320, window.innerWidth);
         const h = Math.max(240, window.innerHeight);
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        if (studioPrefs.bgMode === "optical") {
+        if (studioPrefs.bgMode === "optical" && !isCrayonMotionActive()) {
           const ob = ensureOpticalBackdrop();
           if (ob) {
             ob.setSize(w, h, dpr);
@@ -3220,13 +3867,14 @@ export function createImmersiveLyricsController(
           }
         }
         stagePool.setSize(w, h, dpr);
+        pushCrayonParamsToStage();
         const lightSurface = isLightSurfaceNow();
         lastMountedLightSurface = lightSurface;
         const initTheme = buildStageTheme(lightSurface);
         lastAppliedStageThemeKey = `${initTheme.ink}|${initTheme.accent}|${initTheme.dim}|${initTheme.watermark ?? ""}|${initTheme.motif ?? ""}|${initTheme.lightSurface}`;
         overlay.classList.toggle("is-light-surface", lightSurface);
         stagePool.setAppearance({
-          transparent: true,
+          transparent: !isCrayonPaperStageActive(),
           theme: initTheme,
           lyricScale: studioPrefs.lyricScale,
         });
@@ -3466,7 +4114,7 @@ export function createImmersiveLyricsController(
       lastTimeSec = nextTime;
       if (audio) lastAudio = audio;
 
-      if (openState && (effectiveBgMode() === "optical" || nowMs < opticalFadeKeepAliveUntil)) {
+      if (openState && !isCrayonPaperStageActive() && (effectiveBgMode() === "optical" || nowMs < opticalFadeKeepAliveUntil)) {
         // 光膜缓慢流丝锁顶 60 FPS，避免 120/144Hz 高刷屏翻倍重绘背景；前景 PixiJS 歌词仍享满帧高刷
         if (nowMs - opticalLastRenderMs >= 15.2) {
           opticalLastRenderMs = nowMs;
@@ -3529,8 +4177,11 @@ export function createImmersiveLyricsController(
       cancelWake3DRafs();
       window.removeEventListener("pointermove", onPreviewGuardPointerMove);
       window.removeEventListener("pointermove", onWindowMove);
+      window.removeEventListener("mousemove", onFloatWindowMouseMove);
       window.removeEventListener("pointerdown", onOutsidePointerDown, true);
       window.removeEventListener("keydown", onOverlayKeyDown, true);
+      offDesktopStageLockChange?.();
+      offDesktopStageCursor?.();
       appThemeObserver.disconnect();
       destroyStage();
       hideCrownBar();
